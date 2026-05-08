@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="24" fill="#0D1B2A"/>
+  <rect x="30" y="35" width="12" height="40" rx="2" fill="#4CC9F0"/>
+  <rect x="47" y="45" width="12" height="30" rx="2" fill="#4361EE"/>
+  <rect x="64" y="30" width="12" height="45" rx="2" fill="#3A0CA3"/>
+  <rect x="81" y="40" width="12" height="35" rx="2" fill="#7209B7"/>
+  <text x="62" y="100" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="11" fill="white">WALL STREET</text>
+</svg>

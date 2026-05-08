@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="24" fill="#003366"/>
+  <path d="M35 75 L60 30 L85 75 Z" fill="none" stroke="#4DB8FF" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M45 75 L60 45 L75 75 Z" fill="#4DB8FF" opacity="0.3"/>
+  <text x="60" y="100" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="11" fill="white">ROSTAMANI</text>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="24" fill="#1A1A2E"/>
+  <path d="M40 65 L60 35 L80 65" fill="none" stroke="#C9A84C" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M45 75 L60 50 L75 75" fill="none" stroke="#C9A84C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.5"/>
+  <text x="60" y="100" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="13" fill="#C9A84C">AL FARDAN</text>
+</svg>

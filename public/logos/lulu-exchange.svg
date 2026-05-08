@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="24" fill="#006B3F"/>
+  <circle cx="60" cy="50" r="24" fill="none" stroke="#FFD700" stroke-width="4"/>
+  <text x="60" y="58" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="28" fill="#FFD700">L</text>
+  <text x="60" y="98" text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" font-size="20" fill="white">LULU</text>
+</svg>

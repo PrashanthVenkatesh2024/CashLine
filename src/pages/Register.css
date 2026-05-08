@@ -1,0 +1,63 @@
+/* ============================================================
+   Register Page Styles (extends Login.css)
+   ============================================================ */
+@import './Login.css';
+
+.register-container {
+  position: relative;
+  z-index: 1;
+  max-width: 500px;
+  width: 95%;
+  background: var(--glass-bg);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  padding: 2.5rem;
+  animation: scaleIn 0.6s ease-out;
+}
+
+.register-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 2rem;
+  justify-content: center;
+}
+
+/* Password strength */
+.password-strength {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.strength-bars {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+}
+
+.strength-bar {
+  height: 3px;
+  flex: 1;
+  border-radius: var(--radius-full);
+  transition: var(--transition-base);
+}
+
+.password-strength span {
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  min-width: 48px;
+  text-align: right;
+}
+
+.input-check {
+  position: absolute;
+  right: 14px;
+  color: var(--color-success);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
