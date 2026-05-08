@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import { Line } from 'react-chartjs-2'
 import {
   Chart as ChartJS,
@@ -9,10 +9,12 @@ import {
   Filler,
   Tooltip
 } from 'chart.js'
-import { sortedByRate, bestExchangeHouse, marketSummary } from '../data/mockData.js'
+import { sortedByRate as mockSorted, bestExchangeHouse as mockBest, marketSummary as mockSummary } from '../data/mockData.js'
 import './ExchangeRates.css'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip)
+
+const REFRESH_INTERVAL = 60 * 1000  // Refresh UI every 60 seconds
 
 function MiniChart({ data, color, isPositive }) {
   const chartData = useMemo(() => ({
@@ -65,28 +67,95 @@ function MiniChart({ data, color, isPositive }) {
 }
 
 function ExchangeRates() {
+  const [exchangeHouses, setExchangeHouses] = useState(null)
+  const [bestHouse, setBestHouse] = useState(null)
+  const [summary, setSummary] = useState(null)
+  const [sparklines, setSparklines] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [lastRefresh, setLastRefresh] = useState(null)
+
+  const fetchRates = useCallback(async () => {
+    try {
+      const [ratesRes, histRes] = await Promise.all([
+        fetch('/api/rates'),
+        fetch('/api/rates/history?days=30')
+      ])
+
+      if (!ratesRes.ok) throw new Error('Failed to fetch rates')
+      
+      const ratesData = await ratesRes.json()
+      const histData = histRes.ok ? await histRes.json() : { sparklines: {} }
+
+      setExchangeHouses(ratesData.sortedByRate)
+      setBestHouse(ratesData.bestExchangeHouse)
+      setSummary(ratesData.marketSummary)
+      setSparklines(histData.sparklines || {})
+      setLastRefresh(new Date())
+      setError(null)
+      setLoading(false)
+    } catch (err) {
+      console.warn('Failed to fetch live rates, using fallback:', err.message)
+      // Fallback to mock data
+      setExchangeHouses(mockSorted)
+      setBestHouse(mockBest)
+      setSummary(mockSummary)
+      setSparklines({})
+      setError('Using cached data — live rates temporarily unavailable')
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchRates()
+    const interval = setInterval(fetchRates, REFRESH_INTERVAL)
+    return () => clearInterval(interval)
+  }, [fetchRates])
+
+  if (loading) {
+    return (
+      <div className="exchange-rates animate-fade-in" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px' }}>
+        <div className="app-loading-inner">
+          <div className="app-loading-spinner"></div>
+          <p>Loading live exchange rates...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!exchangeHouses || !bestHouse || !summary) return null
+
+  const bestSparkline = sparklines[bestHouse.id] || []
+
   return (
     <div className="exchange-rates animate-fade-in">
+      {/* Error banner */}
+      {error && (
+        <div style={{ padding: '8px 16px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '8px', marginBottom: '16px', color: '#f59e0b', fontSize: '0.8125rem' }}>
+          ⚠️ {error}
+        </div>
+      )}
+
       {/* Header */}
       <div className="rates-header">
         <div>
           <h1 className="rates-title">AED → INR Exchange Rates</h1>
           <p className="rates-subtitle">
-            Live rates from {marketSummary.totalHouses} exchange houses · Updated {marketSummary.lastGlobalUpdate}
+            Live rates from {summary.totalHouses} exchange houses · Updated {summary.lastGlobalUpdate}
           </p>
         </div>
         <div className="rates-header-stats">
           <div className="header-stat">
             <span className="header-stat-label">Avg Rate</span>
-            <span className="header-stat-value">₹{marketSummary.averageRate}</span>
+            <span className="header-stat-value">₹{summary.averageRate}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Best</span>
-            <span className="header-stat-value best">₹{marketSummary.highestRate}</span>
+            <span className="header-stat-value best">₹{summary.highestRate}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Spread</span>
-            <span className="header-stat-value">₹{(marketSummary.highestRate - marketSummary.lowestRate).toFixed(2)}</span>
+            <span className="header-stat-value">₹{(summary.highestRate - summary.lowestRate).toFixed(2)}</span>
           </div>
         </div>
       </div>
@@ -101,32 +170,38 @@ function ExchangeRates() {
         </div>
         <div className="best-rate-content">
           <div className="best-rate-left">
-            <div className="best-rate-logo"><img src={bestExchangeHouse.logo} alt={bestExchangeHouse.shortName} className="exchange-logo-img" /></div>
+            <div className="best-rate-logo"><img src={bestHouse.logo} alt={bestHouse.shortName} className="exchange-logo-img" /></div>
             <div className="best-rate-info">
-              <h3 className="best-rate-name">{bestExchangeHouse.name}</h3>
-              <span className="best-rate-updated">Updated {bestExchangeHouse.lastUpdated}</span>
+              <h3 className="best-rate-name">{bestHouse.name}</h3>
+              <span className="best-rate-updated">Updated {bestHouse.lastUpdated}</span>
             </div>
           </div>
           <div className="best-rate-center">
             <div className="best-rate-chart">
-              <MiniChart
-                data={bestExchangeHouse.sparkline}
-                color={bestExchangeHouse.color}
-                isPositive={bestExchangeHouse.currentRate >= bestExchangeHouse.previousRate}
-              />
+              {bestSparkline.length > 0 ? (
+                <MiniChart
+                  data={bestSparkline}
+                  color={bestHouse.color}
+                  isPositive={bestHouse.currentRate >= bestHouse.previousRate}
+                />
+              ) : (
+                <div style={{ height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                  Building trend data...
+                </div>
+              )}
             </div>
           </div>
           <div className="best-rate-right">
             <div className="best-rate-number">
               <span className="best-rate-currency">1 AED =</span>
-              <span className="best-rate-amount">₹{bestExchangeHouse.currentRate.toFixed(2)}</span>
-              <span className={`best-rate-change ${bestExchangeHouse.currentRate >= bestExchangeHouse.previousRate ? 'positive' : 'negative'}`}>
-                {bestExchangeHouse.currentRate >= bestExchangeHouse.previousRate ? '▲' : '▼'}
-                {Math.abs(bestExchangeHouse.currentRate - bestExchangeHouse.previousRate).toFixed(2)}
+              <span className="best-rate-amount">₹{bestHouse.currentRate.toFixed(2)}</span>
+              <span className={`best-rate-change ${bestHouse.currentRate >= bestHouse.previousRate ? 'positive' : 'negative'}`}>
+                {bestHouse.currentRate >= bestHouse.previousRate ? '▲' : '▼'}
+                {Math.abs(bestHouse.currentRate - bestHouse.previousRate).toFixed(2)}
               </span>
             </div>
             <a
-              href={bestExchangeHouse.url}
+              href={bestHouse.url}
               target="_blank"
               rel="noopener noreferrer"
               className="best-rate-btn"
@@ -144,11 +219,12 @@ function ExchangeRates() {
 
       {/* Rate Cards Grid */}
       <div className="rates-grid stagger-children">
-        {sortedByRate.map((house, index) => {
+        {exchangeHouses.map((house, index) => {
           const isPositive = house.currentRate >= house.previousRate
           const change = (house.currentRate - house.previousRate).toFixed(2)
           const changePercent = ((house.currentRate - house.previousRate) / house.previousRate * 100).toFixed(3)
           const isBest = index === 0
+          const houseSparkline = sparklines[house.id] || []
 
           return (
             <div
@@ -180,7 +256,13 @@ function ExchangeRates() {
               </div>
 
               <div className="rate-card-chart">
-                <MiniChart data={house.sparkline} color={house.color} isPositive={isPositive} />
+                {houseSparkline.length > 0 ? (
+                  <MiniChart data={houseSparkline} color={house.color} isPositive={isPositive} />
+                ) : (
+                  <div style={{ height: '60px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                    Building trend...
+                  </div>
+                )}
               </div>
 
               <div className="rate-card-rate">
