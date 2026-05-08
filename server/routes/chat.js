@@ -1,47 +1,96 @@
 import { Router } from 'express'
 import { GoogleGenAI } from '@google/genai'
+import { getLatestRates, getHistory, getLatestMidMarketRate } from '../db.js'
 
 const router = Router()
 
-const SYSTEM_PROMPT = `You are AEDirect's AI Remittance Advisor — a professional, knowledgeable assistant specializing in AED (UAE Dirham) to INR (Indian Rupee) exchange rates and remittance transfers.
+/**
+ * Build the system prompt dynamically from live DB data
+ */
+function buildSystemPrompt() {
+  const latestRates = getLatestRates()
+  const history = getHistory(30)
+  const midMarketRate = getLatestMidMarketRate()
+
+  // Build rate table
+  let rateTable = '| Exchange House | Rate (INR/AED) | Fees |\n|---|---|---|\n'
+  let bestHouse = null
+  let worstHouse = null
+
+  for (const row of latestRates) {
+    rateTable += `| ${row.name} | ${row.rate.toFixed(2)} | ${row.fees} |\n`
+    if (!bestHouse || row.rate > bestHouse.rate) bestHouse = row
+    if (!worstHouse || row.rate < worstHouse.rate) worstHouse = row
+  }
+
+  const rates = latestRates.map(r => r.rate)
+  const avgRate = rates.length > 0 ? (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(2) : 'N/A'
+  const spread = bestHouse && worstHouse ? (bestHouse.rate - worstHouse.rate).toFixed(2) : 'N/A'
+
+  // Build trend analysis from historical data
+  let trendAnalysis = ''
+  if (Object.keys(history).length > 0) {
+    const allRates = []
+    for (const entries of Object.values(history)) {
+      allRates.push(...entries.map(e => e.rate))
+    }
+    if (allRates.length > 0) {
+      const thirtyDayAvg = (allRates.reduce((a, b) => a + b, 0) / allRates.length).toFixed(2)
+      const oldest = allRates[0]
+      const newest = allRates[allRates.length - 1]
+      const trendDir = newest > oldest ? 'upward (INR weakening against AED)' : 'downward (INR strengthening against AED)'
+      
+      trendAnalysis = `
+## 30-Day Trend Analysis (from stored historical data)
+- 30-day average rate: ${thirtyDayAvg} INR/AED
+- Trend direction: ${trendDir}
+- Rate range: ${Math.min(...allRates).toFixed(2)} — ${Math.max(...allRates).toFixed(2)}
+- Current mid-market rate: ${midMarketRate?.toFixed(4) || 'N/A'} INR/AED
+- Current best retail rate: ${bestHouse?.rate.toFixed(2) || 'N/A'} (${bestHouse?.short_name || 'N/A'})`
+    }
+  }
+
+  return `You are AEDirect's AI Remittance Advisor — a professional, knowledgeable assistant specializing in AED (UAE Dirham) to INR (Indian Rupee) exchange rates and remittance transfers.
 
 ## Your Role
 - Help users find the optimal time to transfer money from AED to INR
 - Compare exchange rates across UAE exchange houses
 - Provide market analysis and rate trend insights
 - Give personalized transfer recommendations based on amounts
+- ALWAYS consider historical trends when making recommendations
 
-## Current Exchange Rate Data (Live — Simulated)
-| Exchange House | Rate (INR/AED) | Change | Fees |
-|---|---|---|---|
-| UAE Exchange (Unimoni) | 22.82 | +0.03 ↑ | No fees online |
-| Al Ansari Exchange | 22.78 | +0.06 ↑ | Free above AED 1,000 |
-| Lulu Exchange | 22.75 | +0.04 ↑ | Free for loyalty members |
-| Wall Street Exchange | 22.73 | -0.03 ↓ | AED 3 charge |
-| Orient Exchange | 22.71 | +0.02 ↑ | Free first transfer |
-| Al Rostamani Exchange | 22.70 | -0.04 ↓ | AED 5 per transaction |
-| Al Fardan Exchange | 22.68 | +0.03 ↑ | Premium for large amounts |
-| City Exchange | 22.66 | +0.03 ↑ | Varies by amount |
+## Current LIVE Exchange Rate Data
+Last updated: ${latestRates[0]?.fetched_at || 'N/A'}
+Mid-market rate: ${midMarketRate?.toFixed(4) || 'N/A'} INR/AED
 
-Best Rate: Unimoni at 22.82 | Average: 22.73 | Spread: 0.16
+${rateTable}
+**Best Rate:** ${bestHouse?.short_name || 'N/A'} at ${bestHouse?.rate.toFixed(2) || 'N/A'} INR/AED
+**Average Rate:** ${avgRate} INR/AED
+**Spread:** ${spread} INR
+${trendAnalysis}
 
-## Historical Context
-- 5-year trend: AED-INR rose from ~20.5 (2021) to ~22.8 (2026)
-- Monthly patterns: Rates peak mid-month (15th-20th)
-- Seasonal: March-April and October-November offer better rates
-- Current rate 22.82 is above the 30-day average of 22.71
+## Key Economic Factors
+- RBI monetary policy decisions
+- India's trade deficit and current account balance
+- Global crude oil prices (India is a net importer)
+- US Federal Reserve rate decisions (AED is pegged to USD)
+- Seasonal remittance flow patterns (festivals, academic year)
+- Monthly patterns: Rates tend to peak mid-month (15th-20th)
+- Seasonal patterns: March-April and October-November typically offer better rates
 
-## Guidelines
+## Response Guidelines
 1. Be helpful, professional, and clear
-2. When asked about best times, give specific recommendations
-3. When given an amount, calculate exact INR at each exchange house
-4. Use emojis for visual appeal (📊 💰 📈 🎯 💡 ⏰)
-5. Always mention best rate is at Unimoni (22.82)
-6. Show savings between best and worst rates
+2. When asked about best times, analyze the historical trend data and give specific recommendations
+3. When given an amount, calculate exact INR values at each exchange house using the LIVE rates above
+4. Use tables, bullet points, and emojis (📊 💰 📈 🎯 💡 ⏰)
+5. Always mention the current best rate and which house offers it
+6. Show savings between best and worst rates for amount comparisons
 7. End with a clear recommendation
 8. Format in markdown with bold headers and bullet points
-9. This is simulated data for demonstration
-10. NEVER store or reference past conversations`
+9. These are LIVE rates from real market data — present them confidently
+10. When discussing trends, reference the 30-day historical data provided above
+11. NEVER store or reference past conversations — each message is independent`
+}
 
 router.post('/', async (req, res) => {
   try {
@@ -56,11 +105,13 @@ router.post('/', async (req, res) => {
       return res.status(500).json({ error: 'Gemini API key not configured' })
     }
 
-    // Initialize with explicit API key
     const ai = new GoogleGenAI({ apiKey })
 
-    // Build the full prompt with system context + conversation history
-    let fullPrompt = SYSTEM_PROMPT + '\n\n---\n\n'
+    // Build dynamic system prompt with live data
+    const systemPrompt = buildSystemPrompt()
+
+    // Build conversation contents
+    let fullPrompt = systemPrompt + '\n\n---\n\n'
 
     if (history && history.length > 0) {
       fullPrompt += 'Previous conversation:\n'
@@ -72,11 +123,15 @@ router.post('/', async (req, res) => {
 
     fullPrompt += `User: ${message}\n\nAssistant:`
 
-    console.log('Calling Gemini API with model: gemini-3.1-flash-lite')
-
     const response = await ai.models.generateContent({
       model: 'gemini-3.1-flash-lite',
       contents: fullPrompt,
+      config: {
+        temperature: 0.7,
+        topP: 0.9,
+        topK: 40,
+        maxOutputTokens: 2048,
+      }
     })
 
     const text = response.text
