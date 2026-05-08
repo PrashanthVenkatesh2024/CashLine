@@ -5,6 +5,8 @@ import { dirname, join } from 'path'
 import { execSync } from 'child_process'
 import { readFileSync } from 'fs'
 import chatRouter from './routes/chat.js'
+import ratesRouter from './routes/rates.js'
+import { startRateFetcher } from './services/rateFetcher.js'
 
 // Read .env manually to avoid dotenv caching issues
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -46,13 +48,17 @@ app.use(express.json())
 
 // Routes
 app.use('/api/chat', chatRouter)
+app.use('/api/rates', ratesRouter)
 
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
 })
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`✅ AEDirect server running on http://localhost:${PORT}`)
   console.log(`   Gemini API: ${process.env.GEMINI_API_KEY ? 'configured (' + process.env.GEMINI_API_KEY.substring(0, 8) + '...)' : '⚠️  NOT SET'}`)
+  
+  // Start fetching live exchange rates
+  await startRateFetcher()
 })
