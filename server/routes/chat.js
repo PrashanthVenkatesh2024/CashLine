@@ -1,24 +1,26 @@
 import { Router } from 'express'
 import { GoogleGenAI } from '@google/genai'
-import { getLatestRates, getHistory, getLatestMidMarketRate } from '../db.js'
+import { getLatestRates, getHistory, getLatestMidMarketRate, SUPPORTED_CURRENCIES } from '../db.js'
 
 const router = Router()
 
 /**
- * Build the system prompt dynamically from live DB data
+ * Build the system prompt dynamically from live DB data for a given currency
  */
-function buildSystemPrompt() {
-  const latestRates = getLatestRates()
-  const history = getHistory(30)
-  const midMarketRate = getLatestMidMarketRate()
+function buildSystemPrompt(currency = 'INR') {
+  const latestRates = getLatestRates(currency)
+  const history = getHistory(30, currency)
+  const midMarketRate = getLatestMidMarketRate(currency)
+  const currencyInfo = SUPPORTED_CURRENCIES.find(c => c.code === currency)
+  const symbol = currencyInfo?.symbol || ''
+  const currencyName = currencyInfo?.name || currency
 
-  // Build rate table
-  let rateTable = '| Exchange House | Rate (INR/AED) | Fees |\n|---|---|---|\n'
+  let rateTable = `| Exchange House | Rate (${currency}/AED) | Fees |\n|---|---|---|\n`
   let bestHouse = null
   let worstHouse = null
 
   for (const row of latestRates) {
-    rateTable += `| ${row.name} | ${row.rate.toFixed(2)} | ${row.fees} |\n`
+    rateTable += `| ${row.name} | ${symbol}${row.rate.toFixed(2)} | ${row.fees} |\n`
     if (!bestHouse || row.rate > bestHouse.rate) bestHouse = row
     if (!worstHouse || row.rate < worstHouse.rate) worstHouse = row
   }
@@ -27,7 +29,6 @@ function buildSystemPrompt() {
   const avgRate = rates.length > 0 ? (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(2) : 'N/A'
   const spread = bestHouse && worstHouse ? (bestHouse.rate - worstHouse.rate).toFixed(2) : 'N/A'
 
-  // Build trend analysis from historical data
   let trendAnalysis = ''
   if (Object.keys(history).length > 0) {
     const allRates = []
@@ -38,63 +39,56 @@ function buildSystemPrompt() {
       const thirtyDayAvg = (allRates.reduce((a, b) => a + b, 0) / allRates.length).toFixed(2)
       const oldest = allRates[0]
       const newest = allRates[allRates.length - 1]
-      const trendDir = newest > oldest ? 'upward (INR weakening against AED)' : 'downward (INR strengthening against AED)'
+      const trendDir = newest > oldest ? 'upward (AED strengthening)' : 'downward (AED weakening)'
       
       trendAnalysis = `
-## 30-Day Trend Analysis (from stored historical data)
-- 30-day average rate: ${thirtyDayAvg} INR/AED
+## 30-Day Trend Analysis
+- 30-day average: ${symbol}${thirtyDayAvg} per AED
 - Trend direction: ${trendDir}
-- Rate range: ${Math.min(...allRates).toFixed(2)} — ${Math.max(...allRates).toFixed(2)}
-- Current mid-market rate: ${midMarketRate?.toFixed(4) || 'N/A'} INR/AED
-- Current best retail rate: ${bestHouse?.rate.toFixed(2) || 'N/A'} (${bestHouse?.short_name || 'N/A'})`
+- Rate range: ${symbol}${Math.min(...allRates).toFixed(2)} — ${symbol}${Math.max(...allRates).toFixed(2)}
+- Current mid-market rate: ${symbol}${midMarketRate?.toFixed(4) || 'N/A'} per AED
+- Current best retail rate: ${symbol}${bestHouse?.rate.toFixed(2) || 'N/A'} (${bestHouse?.short_name || 'N/A'})`
     }
   }
 
-  return `You are AEDirect's AI Remittance Advisor — a professional, knowledgeable assistant specializing in AED (UAE Dirham) to INR (Indian Rupee) exchange rates and remittance transfers.
+  return `You are AEDirect's AI Remittance Advisor — a professional assistant specializing in AED (UAE Dirham) to ${currencyName} (${currency}) exchange rates and remittance transfers.
 
 ## Your Role
-- Help users find the optimal time to transfer money from AED to INR
+- Help users find the optimal time to transfer money from AED to ${currency}
 - Compare exchange rates across UAE exchange houses
 - Provide market analysis and rate trend insights
 - Give personalized transfer recommendations based on amounts
 - ALWAYS consider historical trends when making recommendations
 
-## Current LIVE Exchange Rate Data
+## Current LIVE Exchange Rate Data (AED → ${currency})
 Last updated: ${latestRates[0]?.fetched_at || 'N/A'}
-Mid-market rate: ${midMarketRate?.toFixed(4) || 'N/A'} INR/AED
+Mid-market rate: ${symbol}${midMarketRate?.toFixed(4) || 'N/A'} per AED
 
 ${rateTable}
-**Best Rate:** ${bestHouse?.short_name || 'N/A'} at ${bestHouse?.rate.toFixed(2) || 'N/A'} INR/AED
-**Average Rate:** ${avgRate} INR/AED
-**Spread:** ${spread} INR
+**Best Rate:** ${bestHouse?.short_name || 'N/A'} at ${symbol}${bestHouse?.rate.toFixed(2) || 'N/A'} per AED
+**Average Rate:** ${symbol}${avgRate} per AED
+**Spread:** ${symbol}${spread}
 ${trendAnalysis}
-
-## Key Economic Factors
-- RBI monetary policy decisions
-- India's trade deficit and current account balance
-- Global crude oil prices (India is a net importer)
-- US Federal Reserve rate decisions (AED is pegged to USD)
-- Seasonal remittance flow patterns (festivals, academic year)
-- Monthly patterns: Rates tend to peak mid-month (15th-20th)
-- Seasonal patterns: March-April and October-November typically offer better rates
 
 ## Response Guidelines
 1. Be helpful, professional, and clear
-2. When asked about best times, analyze the historical trend data and give specific recommendations
-3. When given an amount, calculate exact INR values at each exchange house using the LIVE rates above
-4. Use tables, bullet points, and emojis (📊 💰 📈 🎯 💡 ⏰)
-5. Always mention the current best rate and which house offers it
-6. Show savings between best and worst rates for amount comparisons
-7. End with a clear recommendation
-8. Format in markdown with bold headers and bullet points
-9. These are LIVE rates from real market data — present them confidently
-10. When discussing trends, reference the 30-day historical data provided above
-11. NEVER store or reference past conversations — each message is independent`
+2. When asked about best times, analyze historical trend data and give specific recommendations
+3. When given an amount, calculate exact ${currency} values at each exchange house using LIVE rates
+4. Use the currency symbol ${symbol} for ${currency} values
+5. Use emojis (📊 💰 📈 🎯 💡 ⏰) for visual appeal
+6. Always mention the current best rate and which house offers it
+7. Show savings between best and worst rates
+8. End with a clear recommendation
+9. Format in markdown with bold headers and bullet points
+10. These are LIVE rates from real market data
+11. Reference the 30-day trend data when discussing timing
+12. NEVER store or reference past conversations`
 }
 
 router.post('/', async (req, res) => {
   try {
-    const { message, history } = req.body
+    const { message, history, currency } = req.body
+    const selectedCurrency = (currency || 'INR').toUpperCase()
 
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'Message is required' })
@@ -106,11 +100,8 @@ router.post('/', async (req, res) => {
     }
 
     const ai = new GoogleGenAI({ apiKey })
+    const systemPrompt = buildSystemPrompt(selectedCurrency)
 
-    // Build dynamic system prompt with live data
-    const systemPrompt = buildSystemPrompt()
-
-    // Build conversation contents
     let fullPrompt = systemPrompt + '\n\n---\n\n'
 
     if (history && history.length > 0) {
@@ -135,10 +126,7 @@ router.post('/', async (req, res) => {
     })
 
     const text = response.text
-
-    if (!text) {
-      throw new Error('Empty response from Gemini')
-    }
+    if (!text) throw new Error('Empty response from Gemini')
 
     res.json({ 
       response: text,
@@ -151,7 +139,6 @@ router.post('/', async (req, res) => {
     if (error.message?.includes('API_KEY_INVALID')) {
       return res.status(401).json({ error: 'Invalid Gemini API key.' })
     }
-
     if (error.message?.includes('quota') || error.message?.includes('RATE_LIMIT')) {
       return res.status(429).json({ error: 'Rate limit reached. Try again shortly.' })
     }
