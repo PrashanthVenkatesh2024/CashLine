@@ -1,19 +1,21 @@
 import { useState, useRef, useEffect } from 'react'
 import './Chatbot.css'
 
-const GREETING = `Hello! 👋 I'm your AI Remittance Advisor powered by Gemini. I analyze exchange rates, market trends, and economic indicators to help you find the best time to transfer money from AED to INR.
+function getGreeting(currency) {
+  return `Hello! 👋 I'm your AI Remittance Advisor powered by Gemini. I analyze exchange rates, market trends, and economic indicators to help you find the best time to transfer money from AED to ${currency}.
 
 Here's what I can help with:
 • **Best time to transfer** — I'll analyze trends and tell you when rates are most favorable
 • **Rate comparison** — Compare current rates across all exchange houses
-• **Market analysis** — Get insights on INR/AED market trends
+• **Market analysis** — Get insights on ${currency}/AED market trends
 • **Transfer recommendations** — Personalized advice based on your amount
 
 Just ask me anything about your remittance needs!`
+}
 
-function Chatbot() {
+function Chatbot({ currency = 'INR' }) {
   const [messages, setMessages] = useState([
-    { id: 'welcome', role: 'assistant', content: GREETING, timestamp: new Date() }
+    { id: 'welcome', role: 'assistant', content: getGreeting(currency), timestamp: new Date() }
   ])
   const [input, setInput] = useState('')
   const [isTyping, setIsTyping] = useState(false)
@@ -42,7 +44,7 @@ function Chatbot() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: trimmed, history: history.slice(0, -1) })
+        body: JSON.stringify({ message: trimmed, history: history.slice(0, -1), currency })
       })
 
       if (!res.ok) {
