@@ -1,21 +1,79 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase.js'
 import ExchangeRates from '../components/ExchangeRates.jsx'
 import Chatbot from '../components/Chatbot.jsx'
+import Profile from './Profile.jsx'
 import './Dashboard.css'
 
 function Dashboard({ user }) {
   const [activeTab, setActiveTab] = useState('rates')
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const [showProfile, setShowProfile] = useState(false)
+  const [currency, setCurrency] = useState(() => {
+    return localStorage.getItem('aedirect-currency') || 'INR'
+  })
+
+  const handleCurrencyChange = (newCurrency) => {
+    setCurrency(newCurrency)
+    localStorage.setItem('aedirect-currency', newCurrency)
+  }
 
   const handleLogout = async () => {
     try { await signOut(auth) } catch (err) { console.error('Logout error:', err) }
   }
 
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClick = (e) => {
+      if (showUserMenu && !e.target.closest('.navbar-user')) {
+        setShowUserMenu(false)
+      }
+    }
+    document.addEventListener('click', handleClick)
+    return () => document.removeEventListener('click', handleClick)
+  }, [showUserMenu])
+
   const avatarContent = user?.photoURL
     ? <img src={user.photoURL} alt="" className="navbar-avatar-img" referrerPolicy="no-referrer" />
     : (user?.avatar || 'U')
+
+  // Currency info for display in header
+  const CURRENCY_MAP = {
+    INR: { symbol: '₹', flag: '🇮🇳' }, PKR: { symbol: '₨', flag: '🇵🇰' },
+    PHP: { symbol: '₱', flag: '🇵🇭' }, BDT: { symbol: '৳', flag: '🇧🇩' },
+    LKR: { symbol: 'Rs', flag: '🇱🇰' }, NPR: { symbol: 'Rs', flag: '🇳🇵' },
+    EGP: { symbol: 'E£', flag: '🇪🇬' }, EUR: { symbol: '€', flag: '🇪🇺' },
+    GBP: { symbol: '£', flag: '🇬🇧' }, USD: { symbol: '$', flag: '🇺🇸' },
+  }
+
+  if (showProfile) {
+    return (
+      <div className="dashboard">
+        <nav className="navbar">
+          <div className="navbar-inner">
+            <div className="navbar-left">
+              <div className="navbar-logo">
+                <div className="navbar-logo-icon"><svg width="28" height="28" viewBox="0 0 40 40" fill="none"><path d="M20 4L34 12V28L20 36L6 28V12L20 4Z" fill="url(#navGrad)" stroke="rgba(255,255,255,0.2)" strokeWidth="1"/><path d="M20 12L28 16.5V25.5L20 30L12 25.5V16.5L20 12Z" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)" strokeWidth="0.5"/><defs><linearGradient id="navGrad" x1="6" y1="4" x2="34" y2="36"><stop offset="0%" stopColor="#6366f1"/><stop offset="100%" stopColor="#06b6d4"/></linearGradient></defs></svg></div>
+                <span className="navbar-logo-text">AEDirect</span>
+              </div>
+            </div>
+            <div className="navbar-right">
+              <div className="navbar-live-badge"><span className="live-dot"></span>Live</div>
+            </div>
+          </div>
+        </nav>
+        <main className="dashboard-content">
+          <Profile
+            user={user}
+            onBack={() => setShowProfile(false)}
+            currency={currency}
+            onCurrencyChange={handleCurrencyChange}
+          />
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="dashboard">
@@ -40,6 +98,9 @@ function Dashboard({ user }) {
           </div>
 
           <div className="navbar-right">
+            <div className="navbar-currency-badge" title="Current currency">
+              {CURRENCY_MAP[currency]?.flag} {currency}
+            </div>
             <div className="navbar-live-badge"><span className="live-dot"></span>Live</div>
             <div className="navbar-user" onClick={() => setShowUserMenu(!showUserMenu)}>
               <div className="navbar-avatar" id="user-avatar">{avatarContent}</div>
@@ -51,6 +112,10 @@ function Dashboard({ user }) {
                     <div><div className="dropdown-name">{user?.name || 'User'}</div><div className="dropdown-email">{user?.email || ''}</div></div>
                   </div>
                   <div className="dropdown-divider"></div>
+                  <button className="dropdown-item" onClick={() => { setShowProfile(true); setShowUserMenu(false) }} id="profile-btn">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    Profile & Settings
+                  </button>
                   <button className="dropdown-item" onClick={handleLogout} id="logout-btn">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                     Sign Out
@@ -63,8 +128,11 @@ function Dashboard({ user }) {
       </nav>
 
       <main className="dashboard-content">
-        <div className="tab-content" key={activeTab}>
-          {activeTab === 'rates' ? <ExchangeRates /> : <Chatbot />}
+        <div className="tab-content" key={activeTab + currency}>
+          {activeTab === 'rates' 
+            ? <ExchangeRates currency={currency} /> 
+            : <Chatbot currency={currency} />
+          }
         </div>
       </main>
     </div>
