@@ -66,7 +66,8 @@ function MiniChart({ data, color, isPositive }) {
   )
 }
 
-function ExchangeRates() {
+function ExchangeRates({ currency = 'INR' }) {
+  const currencySymbol = { INR: '₹', PKR: '₨', PHP: '₱', BDT: '৳', LKR: 'Rs', NPR: 'Rs', EGP: 'E£', EUR: '€', GBP: '£', USD: '$' }[currency] || ''
   const [exchangeHouses, setExchangeHouses] = useState(null)
   const [bestHouse, setBestHouse] = useState(null)
   const [summary, setSummary] = useState(null)
@@ -78,8 +79,8 @@ function ExchangeRates() {
   const fetchRates = useCallback(async () => {
     try {
       const [ratesRes, histRes] = await Promise.all([
-        fetch('/api/rates'),
-        fetch('/api/rates/history?days=30')
+        fetch(`/api/rates?currency=${currency}`),
+        fetch(`/api/rates/history?days=30&currency=${currency}`)
       ])
 
       if (!ratesRes.ok) throw new Error('Failed to fetch rates')
@@ -104,9 +105,10 @@ function ExchangeRates() {
       setError('Using cached data — live rates temporarily unavailable')
       setLoading(false)
     }
-  }, [])
+  }, [currency])
 
   useEffect(() => {
+    setLoading(true)
     fetchRates()
     const interval = setInterval(fetchRates, REFRESH_INTERVAL)
     return () => clearInterval(interval)
@@ -139,7 +141,7 @@ function ExchangeRates() {
       {/* Header */}
       <div className="rates-header">
         <div>
-          <h1 className="rates-title">AED → INR Exchange Rates</h1>
+          <h1 className="rates-title">AED → {currency} Exchange Rates</h1>
           <p className="rates-subtitle">
             Live rates from {summary.totalHouses} exchange houses · Updated {summary.lastGlobalUpdate}
           </p>
@@ -147,15 +149,15 @@ function ExchangeRates() {
         <div className="rates-header-stats">
           <div className="header-stat">
             <span className="header-stat-label">Avg Rate</span>
-            <span className="header-stat-value">₹{summary.averageRate}</span>
+            <span className="header-stat-value">{currencySymbol}{summary.averageRate}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Best</span>
-            <span className="header-stat-value best">₹{summary.highestRate}</span>
+            <span className="header-stat-value best">{currencySymbol}{summary.highestRate}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Spread</span>
-            <span className="header-stat-value">₹{(summary.highestRate - summary.lowestRate).toFixed(2)}</span>
+            <span className="header-stat-value">{currencySymbol}{(summary.highestRate - summary.lowestRate).toFixed(2)}</span>
           </div>
         </div>
       </div>
@@ -194,7 +196,7 @@ function ExchangeRates() {
           <div className="best-rate-right">
             <div className="best-rate-number">
               <span className="best-rate-currency">1 AED =</span>
-              <span className="best-rate-amount">₹{bestHouse.currentRate.toFixed(2)}</span>
+              <span className="best-rate-amount">{currencySymbol}{bestHouse.currentRate.toFixed(2)}</span>
               <span className={`best-rate-change ${bestHouse.currentRate >= bestHouse.previousRate ? 'positive' : 'negative'}`}>
                 {bestHouse.currentRate >= bestHouse.previousRate ? '▲' : '▼'}
                 {Math.abs(bestHouse.currentRate - bestHouse.previousRate).toFixed(2)}
@@ -268,7 +270,7 @@ function ExchangeRates() {
               <div className="rate-card-rate">
                 <div className="rate-card-rate-main">
                   <span className="rate-card-label">1 AED =</span>
-                  <span className="rate-card-value">₹{house.currentRate.toFixed(2)}</span>
+                  <span className="rate-card-value">{currencySymbol}{house.currentRate.toFixed(2)}</span>
                 </div>
                 <span className={`rate-card-change ${isPositive ? 'positive' : 'negative'}`}>
                   {isPositive ? '↑' : '↓'} {Math.abs(change)} ({isPositive ? '+' : ''}{changePercent}%)
