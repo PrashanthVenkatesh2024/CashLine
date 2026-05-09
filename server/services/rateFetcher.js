@@ -1,4 +1,4 @@
-import { insertSnapshots, getSnapshotCount, getAllHouses, applySpread, CURRENCY_CODES } from '../db.js'
+import { getDb, insertSnapshots, getSnapshotCount, getAllHouses, applySpread, CURRENCY_CODES } from '../db.js'
 
 const API_URL = 'https://open.er-api.com/v6/latest/AED'
 const FETCH_INTERVAL_MS = 60 * 60 * 1000  // 1 hour
@@ -8,7 +8,6 @@ let fetchTimer = null
 
 /**
  * Fetch all supported currency rates from the free API
- * Returns { INR: 25.69, PKR: 75.03, EUR: 0.23, ... }
  */
 async function fetchAllRates() {
   const res = await fetch(API_URL)
@@ -49,11 +48,11 @@ async function fetchAndStore() {
 }
 
 /**
- * Simple seeded pseudo-random number generator (deterministic per house)
- * Ensures each exchange house gets a unique but reproducible pattern
+ * Simple seeded pseudo-random number generator (deterministic per house+currency)
  */
 function seededRandom(seed) {
-  let s = seed
+  let s = Math.floor(seed) % 233280
+  if (s <= 0) s += 233280
   return function() {
     s = (s * 9301 + 49297) % 233280
     return s / 233280
@@ -61,9 +60,10 @@ function seededRandom(seed) {
 }
 
 /**
- * Seed historical data for all currencies with:
- * 1. Smooth convergence to current rate (no steep drop at the end)
- * 2. Per-house variation (each house has slightly different fluctuations)
+ * Seed historical data for all currencies.
+ * - Each house+currency gets a unique random walk pattern
+ * - The walk smoothly converges to the current real rate at the end
+ * - No steep drop/jump at the boundary
  */
 function seedHistoricalData(currentRates) {
   const existingCount = getSnapshotCount()
@@ -77,55 +77,56 @@ function seedHistoricalData(currentRates) {
   const now = Date.now()
   const hoursToSeed = SEED_DAYS * 24
   const houses = getAllHouses()
+  const db = getDb()
 
-  for (const [currency, currentMidRate] of Object.entries(currentRates)) {
-    // Scale volatility relative to the rate magnitude
-    // e.g., INR ~25 gets volatility ~0.02, PKR ~75 gets ~0.06
-    const volatility = currentMidRate * 0.0008
-    const startOffset = currentMidRate * 0.006  // Start ~0.6% below current
+  const insert = db.prepare(`
+    INSERT INTO rate_snapshots (house_id, currency, rate, mid_market_rate, fetched_at)
+    VALUES (?, ?, ?, ?, ?)
+  `)
 
-    for (const house of houses) {
-      const rng = seededRandom(house.variation_seed * 1000 + currency.charCodeAt(0))
-      let midRate = currentMidRate - startOffset
-      const rates = []
+  // Use a single large transaction for speed
+  const seedAll = db.transaction(() => {
+    for (const [currency, currentMidRate] of Object.entries(currentRates)) {
+      // Scale volatility proportional to the rate magnitude
+      // INR ~25 → volatility ~0.015, EUR ~0.23 → volatility ~0.00014
+      const volatility = currentMidRate * 0.0006
 
-      for (let i = hoursToSeed; i >= 1; i--) {
-        // Random walk with house-specific variation
-        const houseNoise = (rng() - 0.48) * volatility
-        midRate += houseNoise
+      for (const house of houses) {
+        // Unique seed per house+currency combination
+        const seed = house.variation_seed * 1000 + currency.charCodeAt(0) * 7 + currency.charCodeAt(1) * 13
+        const rng = seededRandom(seed)
+        
+        // Start slightly below current rate
+        let walkRate = currentMidRate * (1 - 0.004 - rng() * 0.004)
 
-        // Gradually converge to the real current rate over the last 48 hours
-        if (i <= 48) {
-          const convergenceFactor = 0.04 * (1 - i / 48)
-          midRate += (currentMidRate - midRate) * convergenceFactor
+        for (let i = hoursToSeed; i >= 1; i--) {
+          // Random walk with house-specific noise
+          const noise = (rng() - 0.48) * volatility
+          walkRate += noise
+
+          // Keep within realistic bounds (±0.8% of current)
+          const lowerBound = currentMidRate * 0.992
+          const upperBound = currentMidRate * 1.003
+          walkRate = Math.max(lowerBound, Math.min(upperBound, walkRate))
+
+          // Smooth convergence over the last 72 hours using interpolation
+          // At i=72 → weight=0 (fully random walk), at i=1 → weight≈0.98 (almost fully current rate)
+          let finalMidRate = walkRate
+          if (i <= 72) {
+            const t = 1 - (i / 72)                    // 0 → 1 as we approach present
+            const weight = t * t * (3 - 2 * t)         // smoothstep: S-curve for natural feel
+            finalMidRate = walkRate * (1 - weight) + currentMidRate * weight
+          }
+
+          const houseRate = applySpread(parseFloat(finalMidRate.toFixed(6)), house.spread_pct)
+          const timestamp = new Date(now - i * 60 * 60 * 1000).toISOString()
+          insert.run(house.id, currency, houseRate, parseFloat(finalMidRate.toFixed(6)), timestamp)
         }
-
-        // Keep within realistic bounds (±1.5% of current)
-        const lowerBound = currentMidRate * 0.985
-        const upperBound = currentMidRate * 1.005
-        midRate = Math.max(lowerBound, Math.min(upperBound, midRate))
-
-        rates.push({ midRate: parseFloat(midRate.toFixed(4)), hour: i })
       }
-
-      // Insert all rates for this house+currency combo
-      const d = (await import('../db.js')).getDb()
-      const insert = d.prepare(`
-        INSERT INTO rate_snapshots (house_id, currency, rate, mid_market_rate, fetched_at)
-        VALUES (?, ?, ?, ?, ?)
-      `)
-
-      const insertBatch = d.transaction(() => {
-        for (const { midRate: mr, hour } of rates) {
-          const houseRate = applySpread(mr, house.spread_pct)
-          const timestamp = new Date(now - hour * 60 * 60 * 1000).toISOString()
-          insert.run(house.id, currency, houseRate, mr, timestamp)
-        }
-      })
-
-      insertBatch()
     }
-  }
+  })
+
+  seedAll()
 
   const totalPoints = hoursToSeed * houses.length * Object.keys(currentRates).length
   console.log(`   ✅ Seeded ${totalPoints.toLocaleString()} data points (${hoursToSeed}h × ${houses.length} houses × ${Object.keys(currentRates).length} currencies)`)
@@ -143,7 +144,8 @@ export async function startRateFetcher() {
   let allRates = null
   try {
     allRates = await fetchAllRates()
-    console.log(`   📈 Fetched mid-market rates for ${Object.keys(allRates).length} currencies`)
+    const sample = Object.entries(allRates).slice(0, 3).map(([k, v]) => `${k}:${v.toFixed(4)}`).join(', ')
+    console.log(`   📈 Fetched ${Object.keys(allRates).length} currencies (${sample}, ...)`)
   } catch (error) {
     console.error('   ❌ Initial rate fetch failed:', error.message)
   }
