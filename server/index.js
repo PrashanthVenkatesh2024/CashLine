@@ -6,6 +6,7 @@ import { execSync } from 'child_process'
 import { readFileSync } from 'fs'
 import chatRouter from './routes/chat.js'
 import ratesRouter from './routes/rates.js'
+import transferRouter from './routes/transfer.js'
 import { startRateFetcher } from './services/rateFetcher.js'
 
 // Read .env manually to avoid dotenv caching issues
@@ -49,6 +50,7 @@ app.use(express.json())
 // Routes
 app.use('/api/chat', chatRouter)
 app.use('/api/rates', ratesRouter)
+app.use('/api/transfer', transferRouter)
 
 // Health check
 app.get('/api/health', (req, res) => {

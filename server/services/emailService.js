@@ -1,0 +1,176 @@
+import nodemailer from 'nodemailer'
+
+/**
+ * Create the email transporter.
+ * Uses Gmail SMTP when EMAIL_USER and EMAIL_PASS env vars are set,
+ * otherwise falls back to a console-log mock.
+ */
+function getTransporter() {
+  const user = process.env.EMAIL_USER
+  const pass = process.env.EMAIL_PASS
+
+  if (user && pass) {
+    return nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user, pass }
+    })
+  }
+
+  // Fallback: log to console (useful during development)
+  console.warn('⚠️  EMAIL_USER / EMAIL_PASS not set — emails will be logged to console')
+  return {
+    sendMail: async (mailOptions) => {
+      console.log('\n📧 ═══════════════════════════════════════════')
+      console.log('📧  MOCK EMAIL (configure Gmail SMTP to send)')
+      console.log('📧 ═══════════════════════════════════════════')
+      console.log(`   To:      ${mailOptions.to}`)
+      console.log(`   Subject: ${mailOptions.subject}`)
+      console.log('   Body:    [HTML email rendered below]')
+      console.log('═══════════════════════════════════════════════\n')
+      return { messageId: 'mock-' + Date.now() }
+    }
+  }
+}
+
+/**
+ * Build a formal HTML email for transfer confirmation
+ */
+function buildConfirmationEmail(details) {
+  const {
+    receiptNumber,
+    amountAED,
+    convertedAmount,
+    currency,
+    currencySymbol,
+    exchangeHouseName,
+    appliedRate,
+    originBankAccount,
+    destinationBankAccount,
+    timestamp,
+    savings,
+    savingsPercent,
+    destinationCountry
+  } = details
+
+  const formattedDate = new Date(timestamp).toLocaleString('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Asia/Dubai'
+  })
+
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="margin:0;padding:0;background:#0a0a14;font-family:'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    
+    <!-- Header -->
+    <div style="background:linear-gradient(135deg,#6366f1,#06b6d4);border-radius:16px 16px 0 0;padding:32px 24px;text-align:center;">
+      <div style="font-size:28px;font-weight:700;color:#fff;letter-spacing:-0.02em;">AEDirect</div>
+      <div style="color:rgba(255,255,255,0.8);font-size:14px;margin-top:4px;">Transfer Confirmation</div>
+    </div>
+
+    <!-- Body -->
+    <div style="background:#1a1a2e;padding:32px 24px;border-left:1px solid rgba(255,255,255,0.08);border-right:1px solid rgba(255,255,255,0.08);">
+      
+      <!-- Success Badge -->
+      <div style="text-align:center;margin-bottom:28px;">
+        <div style="display:inline-block;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:50px;padding:8px 24px;color:#34d399;font-weight:600;font-size:14px;">
+          ✅ Transfer Completed Successfully
+        </div>
+      </div>
+
+      <!-- Amount Summary -->
+      <div style="background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:24px;margin-bottom:24px;text-align:center;">
+        <div style="color:rgba(255,255,255,0.5);font-size:12px;text-transform:uppercase;letter-spacing:0.05em;">Amount Sent</div>
+        <div style="color:#f1f5f9;font-size:32px;font-weight:700;margin:8px 0;">AED ${parseFloat(amountAED).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+        <div style="color:rgba(255,255,255,0.4);font-size:20px;margin:4px 0;">↓</div>
+        <div style="color:rgba(255,255,255,0.5);font-size:12px;text-transform:uppercase;letter-spacing:0.05em;">Amount Received</div>
+        <div style="color:#10b981;font-size:32px;font-weight:700;margin:8px 0;">${currencySymbol}${parseFloat(convertedAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+      </div>
+
+      <!-- Transaction Details Table -->
+      <table style="width:100%;border-collapse:collapse;margin-bottom:24px;">
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Receipt Number</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;font-family:monospace;">${receiptNumber}</td>
+        </tr>
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Exchange House</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;">${exchangeHouseName}</td>
+        </tr>
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Applied Rate</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;">1 AED = ${currencySymbol}${appliedRate}</td>
+        </tr>
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Origin Bank Account (UAE)</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;font-family:monospace;">${originBankAccount}</td>
+        </tr>
+        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Destination Bank (${destinationCountry || currency})</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;font-family:monospace;">${destinationBankAccount}</td>
+        </tr>
+        <tr>
+          <td style="padding:12px 0;color:rgba(255,255,255,0.5);font-size:13px;">Date & Time</td>
+          <td style="padding:12px 0;color:#f1f5f9;font-size:13px;font-weight:600;text-align:right;">${formattedDate}</td>
+        </tr>
+      </table>
+
+      <!-- Savings Highlight -->
+      ${savings > 0 ? `
+      <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:12px;padding:16px;text-align:center;margin-bottom:24px;">
+        <div style="color:rgba(16,185,129,0.7);font-size:12px;text-transform:uppercase;letter-spacing:0.05em;">You Saved with AEDirect</div>
+        <div style="color:#10b981;font-size:24px;font-weight:700;margin:6px 0;">${currencySymbol}${parseFloat(savings).toLocaleString('en-US', { minimumFractionDigits: 2 })}</div>
+        <div style="color:rgba(16,185,129,0.6);font-size:12px;">${savingsPercent}% better than the worst available rate</div>
+      </div>
+      ` : ''}
+
+    </div>
+
+    <!-- Footer -->
+    <div style="background:#0f0f1a;border-radius:0 0 16px 16px;padding:24px;text-align:center;border:1px solid rgba(255,255,255,0.06);border-top:none;">
+      <div style="color:rgba(255,255,255,0.4);font-size:12px;line-height:1.6;">
+        This is an automated confirmation from AEDirect.<br>
+        For support, please contact us at support@aedirect.com<br><br>
+        <span style="color:rgba(255,255,255,0.25);">© ${new Date().getFullYear()} AEDirect. All rights reserved.</span>
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>`
+}
+
+/**
+ * Send a transfer confirmation email
+ */
+export async function sendTransferConfirmation(recipientEmail, transferDetails) {
+  const transporter = getTransporter()
+  const html = buildConfirmationEmail(transferDetails)
+
+  const mailOptions = {
+    from: `"AEDirect" <${process.env.EMAIL_USER || 'noreply@aedirect.com'}>`,
+    to: recipientEmail,
+    subject: `✅ Transfer Confirmed — ${transferDetails.receiptNumber} | AED ${transferDetails.amountAED} → ${transferDetails.currencySymbol}${parseFloat(transferDetails.convertedAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}`,
+    html
+  }
+
+  try {
+    const result = await transporter.sendMail(mailOptions)
+    console.log(`   📧 Confirmation email sent to ${recipientEmail} (${result.messageId})`)
+    return { success: true, messageId: result.messageId }
+  } catch (error) {
+    console.error('   ❌ Email send failed:', error.message)
+    return { success: false, error: error.message }
+  }
+}

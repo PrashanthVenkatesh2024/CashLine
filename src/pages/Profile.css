@@ -321,6 +321,76 @@
   cursor: not-allowed;
 }
 
+/* ---------- Bank Accounts ---------- */
+.bank-account-section {
+  margin-bottom: 1.5rem;
+}
+
+.bank-account-section:last-child {
+  margin-bottom: 0;
+}
+
+.bank-section-title {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+}
+
+.bank-section-desc {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.bank-account-input {
+  width: 100%;
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  transition: var(--transition-base);
+}
+
+.bank-account-input:focus {
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+
+.bank-account-input::placeholder {
+  color: var(--text-muted);
+  font-family: var(--font-family);
+}
+
+.dest-bank-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.dest-bank-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dest-bank-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dest-bank-flag {
+  font-size: 1.1rem;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 640px) {
   .profile-user-info {
@@ -342,7 +412,12 @@
     grid-template-columns: 1fr;
   }
 
+  .dest-bank-grid {
+    grid-template-columns: 1fr;
+  }
+
   .delete-confirm-buttons {
     flex-direction: column;
   }
 }
+

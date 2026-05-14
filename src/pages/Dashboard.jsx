@@ -3,6 +3,7 @@ import { signOut } from 'firebase/auth'
 import { auth } from '../firebase.js'
 import ExchangeRates from '../components/ExchangeRates.jsx'
 import Chatbot from '../components/Chatbot.jsx'
+import TransferNow from '../components/TransferNow.jsx'
 import Profile from './Profile.jsx'
 import './Dashboard.css'
 
@@ -95,6 +96,10 @@ function Dashboard({ user }) {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
               AI Advisor
             </button>
+            <button className={`navbar-tab ${activeTab === 'transfer' ? 'active' : ''}`} onClick={() => setActiveTab('transfer')} id="tab-transfer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              Transfer Now
+            </button>
           </div>
 
           <div className="navbar-right">
@@ -129,10 +134,9 @@ function Dashboard({ user }) {
 
       <main className="dashboard-content">
         <div className="tab-content" key={activeTab + currency}>
-          {activeTab === 'rates' 
-            ? <ExchangeRates currency={currency} /> 
-            : <Chatbot currency={currency} />
-          }
+          {activeTab === 'rates' && <ExchangeRates currency={currency} />}
+          {activeTab === 'chatbot' && <Chatbot currency={currency} />}
+          {activeTab === 'transfer' && <TransferNow user={user} currency={currency} />}
         </div>
       </main>
     </div>

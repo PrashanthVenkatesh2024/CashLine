@@ -21,6 +21,15 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
   const [deleteLoading, setDeleteLoading] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [bankSaved, setBankSaved] = useState(false)
+  const [originBank, setOriginBank] = useState(() => localStorage.getItem('aedirect-bank-origin') || '')
+  const [destBanks, setDestBanks] = useState(() => {
+    const banks = {}
+    CURRENCIES.forEach(c => {
+      banks[c.code] = localStorage.getItem(`aedirect-bank-dest-${c.code}`) || ''
+    })
+    return banks
+  })
 
   const currentUser = auth.currentUser
   const isGoogleUser = currentUser?.providerData?.[0]?.providerId === 'google.com'
@@ -32,6 +41,20 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
     onCurrencyChange(newCurrency)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
+  }
+
+  const handleOriginBankChange = (value) => {
+    setOriginBank(value)
+    localStorage.setItem('aedirect-bank-origin', value)
+    setBankSaved(true)
+    setTimeout(() => setBankSaved(false), 2000)
+  }
+
+  const handleDestBankChange = (code, value) => {
+    setDestBanks(prev => ({ ...prev, [code]: value }))
+    localStorage.setItem(`aedirect-bank-dest-${code}`, value)
+    setBankSaved(true)
+    setTimeout(() => setBankSaved(false), 2000)
   }
 
   const handleDeleteAccount = async () => {
@@ -143,6 +166,60 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
                 )}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Bank Accounts */}
+        <div className="profile-card">
+          <div className="profile-card-header">
+            <h2 className="profile-card-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
+                <polyline points="9 22 9 12 15 12 15 22"/>
+              </svg>
+              Bank Accounts
+            </h2>
+            {bankSaved && <span className="profile-saved-badge">✓ Saved</span>}
+          </div>
+          <p className="profile-card-desc">
+            Add your bank account numbers for transfers. These are used when making transfers via the Transfer Now tab.
+          </p>
+
+          {/* Origin Bank */}
+          <div className="bank-account-section">
+            <h4 className="bank-section-title">🇦🇪 Origin Bank Account (UAE)</h4>
+            <input
+              type="text"
+              className="bank-account-input"
+              placeholder="Enter your UAE bank account number"
+              value={originBank}
+              onChange={(e) => handleOriginBankChange(e.target.value)}
+              id="profile-origin-bank"
+            />
+          </div>
+
+          {/* Destination Banks */}
+          <div className="bank-account-section">
+            <h4 className="bank-section-title">Destination Bank Accounts</h4>
+            <p className="bank-section-desc">Add bank account numbers for each destination country you transfer to.</p>
+            <div className="dest-bank-grid">
+              {CURRENCIES.map(c => (
+                <div key={c.code} className="dest-bank-item">
+                  <label className="dest-bank-label">
+                    <span className="dest-bank-flag">{c.flag}</span>
+                    {c.code}
+                  </label>
+                  <input
+                    type="text"
+                    className="bank-account-input"
+                    placeholder={`${c.name} bank account`}
+                    value={destBanks[c.code]}
+                    onChange={(e) => handleDestBankChange(c.code, e.target.value)}
+                    id={`profile-dest-bank-${c.code}`}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
