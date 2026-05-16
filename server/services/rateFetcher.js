@@ -61,9 +61,10 @@ function seededRandom(seed) {
 
 /**
  * Seed historical data for all currencies.
- * - Each house+currency gets a unique random walk pattern
- * - The walk smoothly converges to the current real rate at the end
- * - No steep drop/jump at the boundary
+ * Uses a mean-reverting random walk (Ornstein-Uhlenbeck style) with:
+ * - Per-house unique drift, volatility, and phase offsets
+ * - Smooth 3-point moving average to eliminate spikes
+ * - Gradual cubic-interpolation convergence to current rate (last 48h)
  */
 function seedHistoricalData(currentRates) {
   const existingCount = getSnapshotCount()
@@ -84,43 +85,77 @@ function seedHistoricalData(currentRates) {
     VALUES (?, ?, ?, ?, ?)
   `)
 
-  // Use a single large transaction for speed
   const seedAll = db.transaction(() => {
     for (const [currency, currentMidRate] of Object.entries(currentRates)) {
-      // Scale volatility proportional to the rate magnitude
-      // INR ~25 → volatility ~0.015, EUR ~0.23 → volatility ~0.00014
-      const volatility = currentMidRate * 0.0006
+      // Scale volatility to rate magnitude
+      const baseVolatility = currentMidRate * 0.00045
 
       for (const house of houses) {
-        // Unique seed per house+currency combination
+        // Unique seed per house+currency
         const seed = house.variation_seed * 1000 + currency.charCodeAt(0) * 7 + currency.charCodeAt(1) * 13
         const rng = seededRandom(seed)
-        
-        // Start slightly below current rate
-        let walkRate = currentMidRate * (1 - 0.004 - rng() * 0.004)
+
+        // ---- Per-house unique characteristics ----
+        const driftBias = (rng() - 0.5) * baseVolatility * 0.4    // some houses trend up, some down
+        const volMultiplier = 0.6 + rng() * 0.8                   // volatility varies 0.6x–1.4x
+        const meanRevStrength = 0.02 + rng() * 0.06               // how fast it snaps back to mean
+        const phaseShift = rng() * Math.PI * 2                    // offset for slow wave
+        const waveAmplitude = baseVolatility * (0.3 + rng() * 0.6)  // unique wave amplitude
+        const wavePeriod = 80 + Math.floor(rng() * 160)           // wave period 80-240 hours
+
+        // Starting point: slightly offset from current rate
+        const startOffset = (rng() - 0.5) * currentMidRate * 0.006
+        let walkRate = currentMidRate + startOffset
+
+        const rawRates = []
+        const meanRate = currentMidRate * (1 + (rng() - 0.5) * 0.002)  // each house orbits a slightly different mean
 
         for (let i = hoursToSeed; i >= 1; i--) {
-          // Random walk with house-specific noise
-          const noise = (rng() - 0.48) * volatility
-          walkRate += noise
+          // Slow sinusoidal wave for macro trend
+          const wave = Math.sin(2 * Math.PI * i / wavePeriod + phaseShift) * waveAmplitude
 
-          // Keep within realistic bounds (±0.8% of current)
-          const lowerBound = currentMidRate * 0.992
-          const upperBound = currentMidRate * 1.003
-          walkRate = Math.max(lowerBound, Math.min(upperBound, walkRate))
+          // Mean-reverting noise
+          const meanReversion = (meanRate - walkRate) * meanRevStrength
+          const noise = (rng() - 0.5) * baseVolatility * volMultiplier
+          
+          walkRate += meanReversion + noise + driftBias * 0.1 + wave * 0.15
 
-          // Smooth convergence over the last 72 hours using interpolation
-          // At i=72 → weight=0 (fully random walk), at i=1 → weight≈0.98 (almost fully current rate)
-          let finalMidRate = walkRate
-          if (i <= 72) {
-            const t = 1 - (i / 72)                    // 0 → 1 as we approach present
-            const weight = t * t * (3 - 2 * t)         // smoothstep: S-curve for natural feel
-            finalMidRate = walkRate * (1 - weight) + currentMidRate * weight
+          // Keep within realistic bounds (±0.6% of current)
+          const lower = currentMidRate * 0.994
+          const upper = currentMidRate * 1.004
+          if (walkRate < lower) walkRate = lower + rng() * baseVolatility
+          if (walkRate > upper) walkRate = upper - rng() * baseVolatility
+
+          rawRates.push(walkRate)
+        }
+
+        // 3-point moving average smoothing to remove spikes
+        const smoothed = []
+        for (let j = 0; j < rawRates.length; j++) {
+          if (j === 0) {
+            smoothed.push((rawRates[0] * 2 + rawRates[1]) / 3)
+          } else if (j === rawRates.length - 1) {
+            smoothed.push((rawRates[j - 1] + rawRates[j] * 2) / 3)
+          } else {
+            smoothed.push((rawRates[j - 1] + rawRates[j] + rawRates[j + 1]) / 3)
           }
+        }
 
-          const houseRate = applySpread(parseFloat(finalMidRate.toFixed(6)), house.spread_pct)
+        // Smooth convergence over the last 48 hours using cubic interpolation
+        const convergeHours = 48
+        const convergeStart = smoothed.length - convergeHours
+        for (let j = convergeStart; j < smoothed.length; j++) {
+          const progress = (j - convergeStart) / (convergeHours - 1)  // 0→1
+          const weight = progress * progress * (3 - 2 * progress)    // smoothstep
+          smoothed[j] = smoothed[j] * (1 - weight) + currentMidRate * weight
+        }
+
+        // Write to database
+        for (let j = 0; j < smoothed.length; j++) {
+          const i = hoursToSeed - j  // hours ago
+          const houseRate = applySpread(parseFloat(smoothed[j].toFixed(6)), house.spread_pct)
           const timestamp = new Date(now - i * 60 * 60 * 1000).toISOString()
-          insert.run(house.id, currency, houseRate, parseFloat(finalMidRate.toFixed(6)), timestamp)
+          insert.run(house.id, currency, houseRate, parseFloat(smoothed[j].toFixed(6)), timestamp)
         }
       }
     }

@@ -66,7 +66,7 @@ function MiniChart({ data, color, isPositive }) {
   )
 }
 
-function ExchangeRates({ currency = 'INR' }) {
+function ExchangeRates({ currency = 'INR', onTransferClick }) {
   const currencySymbol = { INR: '₹', PKR: '₨', PHP: '₱', BDT: '৳', LKR: 'Rs', NPR: 'Rs', EGP: 'E£', EUR: '€', GBP: '£', USD: '$' }[currency] || ''
   const [exchangeHouses, setExchangeHouses] = useState(null)
   const [bestHouse, setBestHouse] = useState(null)
@@ -202,19 +202,17 @@ function ExchangeRates({ currency = 'INR' }) {
                 {Math.abs(bestHouse.currentRate - bestHouse.previousRate).toFixed(2)}
               </span>
             </div>
-            <a
-              href={bestHouse.url}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
               className="best-rate-btn"
               id="best-rate-transfer-btn"
+              onClick={() => onTransferClick && onTransferClick()}
             >
               Transfer Now
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <line x1="5" y1="12" x2="19" y2="12"/>
                 <polyline points="12 5 19 12 12 19"/>
               </svg>
-            </a>
+            </button>
           </div>
         </div>
       </div>
@@ -284,17 +282,15 @@ function ExchangeRates({ currency = 'INR' }) {
                 </div>
               </div>
 
-              <a
-                href={house.url}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
                 className="rate-card-btn"
+                onClick={() => onTransferClick && onTransferClick()}
               >
                 Transfer Now
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <polyline points="9 18 15 12 9 6"/>
                 </svg>
-              </a>
+              </button>
             </div>
           )
         })}

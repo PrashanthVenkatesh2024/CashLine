@@ -4,20 +4,57 @@ import nodemailer from 'nodemailer'
  * Create the email transporter.
  * Uses Gmail SMTP when EMAIL_USER and EMAIL_PASS env vars are set,
  * otherwise falls back to a console-log mock.
+ *
+ * IMPORTANT: EMAIL_PASS must be a Gmail "App Password" (16 chars, no spaces).
+ * Generate one at: https://myaccount.google.com/apppasswords
+ * Regular Gmail passwords will NOT work due to Google's security policies.
  */
+let _transporter = null
+let _transporterVerified = false
+
 function getTransporter() {
+  if (_transporter) return _transporter
+
   const user = process.env.EMAIL_USER
   const pass = process.env.EMAIL_PASS
 
   if (user && pass) {
-    return nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user, pass }
+    console.log(`   📧 Configuring Gmail SMTP for: ${user}`)
+    _transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 587,
+      secure: false,
+      auth: { user, pass },
+      tls: {
+        rejectUnauthorized: false
+      }
     })
+
+    // Verify connection asynchronously
+    _transporter.verify()
+      .then(() => {
+        _transporterVerified = true
+        console.log('   ✅ Gmail SMTP connection verified — emails will be sent')
+      })
+      .catch((err) => {
+        console.error('   ❌ Gmail SMTP verification FAILED:', err.message)
+        console.error('   💡 Tip: Make sure EMAIL_PASS is a Gmail App Password (16 chars)')
+        console.error('      Generate one at: https://myaccount.google.com/apppasswords')
+        console.error('      Regular Gmail passwords will NOT work.')
+        // Fall back to mock
+        _transporter = createMockTransporter()
+      })
+
+    return _transporter
   }
 
   // Fallback: log to console (useful during development)
   console.warn('⚠️  EMAIL_USER / EMAIL_PASS not set — emails will be logged to console')
+  _transporter = createMockTransporter()
+  return _transporter
+}
+
+function createMockTransporter() {
   return {
     sendMail: async (mailOptions) => {
       console.log('\n📧 ═══════════════════════════════════════════')

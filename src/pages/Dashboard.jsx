@@ -7,9 +7,23 @@ import TransferNow from '../components/TransferNow.jsx'
 import Profile from './Profile.jsx'
 import './Dashboard.css'
 
+const ALL_CURRENCIES = [
+  { code: 'INR', flag: '🇮🇳', name: 'Indian Rupee' },
+  { code: 'PKR', flag: '🇵🇰', name: 'Pakistani Rupee' },
+  { code: 'PHP', flag: '🇵🇭', name: 'Philippine Peso' },
+  { code: 'BDT', flag: '🇧🇩', name: 'Bangladeshi Taka' },
+  { code: 'LKR', flag: '🇱🇰', name: 'Sri Lankan Rupee' },
+  { code: 'NPR', flag: '🇳🇵', name: 'Nepalese Rupee' },
+  { code: 'EGP', flag: '🇪🇬', name: 'Egyptian Pound' },
+  { code: 'EUR', flag: '🇪🇺', name: 'Euro' },
+  { code: 'GBP', flag: '🇬🇧', name: 'British Pound' },
+  { code: 'USD', flag: '🇺🇸', name: 'US Dollar' },
+]
+
 function Dashboard({ user }) {
   const [activeTab, setActiveTab] = useState('rates')
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const [showCurrencyMenu, setShowCurrencyMenu] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
   const [currency, setCurrency] = useState(() => {
     return localStorage.getItem('aedirect-currency') || 'INR'
@@ -18,35 +32,36 @@ function Dashboard({ user }) {
   const handleCurrencyChange = (newCurrency) => {
     setCurrency(newCurrency)
     localStorage.setItem('aedirect-currency', newCurrency)
+    setShowCurrencyMenu(false)
   }
 
   const handleLogout = async () => {
     try { await signOut(auth) } catch (err) { console.error('Logout error:', err) }
   }
 
-  // Close dropdown when clicking outside
+  const handleTransferClick = () => {
+    setActiveTab('transfer')
+  }
+
+  // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClick = (e) => {
       if (showUserMenu && !e.target.closest('.navbar-user')) {
         setShowUserMenu(false)
       }
+      if (showCurrencyMenu && !e.target.closest('.navbar-currency-selector')) {
+        setShowCurrencyMenu(false)
+      }
     }
     document.addEventListener('click', handleClick)
     return () => document.removeEventListener('click', handleClick)
-  }, [showUserMenu])
+  }, [showUserMenu, showCurrencyMenu])
 
   const avatarContent = user?.photoURL
     ? <img src={user.photoURL} alt="" className="navbar-avatar-img" referrerPolicy="no-referrer" />
     : (user?.avatar || 'U')
 
-  // Currency info for display in header
-  const CURRENCY_MAP = {
-    INR: { symbol: '₹', flag: '🇮🇳' }, PKR: { symbol: '₨', flag: '🇵🇰' },
-    PHP: { symbol: '₱', flag: '🇵🇭' }, BDT: { symbol: '৳', flag: '🇧🇩' },
-    LKR: { symbol: 'Rs', flag: '🇱🇰' }, NPR: { symbol: 'Rs', flag: '🇳🇵' },
-    EGP: { symbol: 'E£', flag: '🇪🇬' }, EUR: { symbol: '€', flag: '🇪🇺' },
-    GBP: { symbol: '£', flag: '🇬🇧' }, USD: { symbol: '$', flag: '🇺🇸' },
-  }
+  const currentCurrencyInfo = ALL_CURRENCIES.find(c => c.code === currency) || ALL_CURRENCIES[0]
 
   if (showProfile) {
     return (
@@ -103,8 +118,35 @@ function Dashboard({ user }) {
           </div>
 
           <div className="navbar-right">
-            <div className="navbar-currency-badge" title="Current currency">
-              {CURRENCY_MAP[currency]?.flag} {currency}
+            {/* Currency Dropdown Selector */}
+            <div className="navbar-currency-selector" onClick={() => setShowCurrencyMenu(!showCurrencyMenu)}>
+              <div className={`navbar-currency-badge clickable ${showCurrencyMenu ? 'open' : ''}`} title="Switch currency">
+                {currentCurrencyInfo.flag} {currency}
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={`currency-chevron ${showCurrencyMenu ? 'open' : ''}`}>
+                  <polyline points="6 9 12 15 18 9"/>
+                </svg>
+              </div>
+              {showCurrencyMenu && (
+                <div className="currency-dropdown animate-fade-in">
+                  <div className="currency-dropdown-title">Select Currency</div>
+                  {ALL_CURRENCIES.map(c => (
+                    <button
+                      key={c.code}
+                      className={`currency-dropdown-item ${currency === c.code ? 'active' : ''}`}
+                      onClick={(e) => { e.stopPropagation(); handleCurrencyChange(c.code) }}
+                    >
+                      <span className="cdi-flag">{c.flag}</span>
+                      <span className="cdi-code">{c.code}</span>
+                      <span className="cdi-name">{c.name}</span>
+                      {currency === c.code && (
+                        <svg className="cdi-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                          <polyline points="20 6 9 17 4 12"/>
+                        </svg>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="navbar-live-badge"><span className="live-dot"></span>Live</div>
             <div className="navbar-user" onClick={() => setShowUserMenu(!showUserMenu)}>
@@ -134,7 +176,7 @@ function Dashboard({ user }) {
 
       <main className="dashboard-content">
         <div className="tab-content" key={activeTab + currency}>
-          {activeTab === 'rates' && <ExchangeRates currency={currency} />}
+          {activeTab === 'rates' && <ExchangeRates currency={currency} onTransferClick={handleTransferClick} />}
           {activeTab === 'chatbot' && <Chatbot currency={currency} />}
           {activeTab === 'transfer' && <TransferNow user={user} currency={currency} />}
         </div>
@@ -144,3 +186,4 @@ function Dashboard({ user }) {
 }
 
 export default Dashboard
+
