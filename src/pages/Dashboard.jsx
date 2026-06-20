@@ -3,6 +3,8 @@ import { signOut } from 'firebase/auth'
 import { auth } from '../firebase.js'
 import ExchangeRates from '../components/ExchangeRates.jsx'
 import Chatbot from '../components/Chatbot.jsx'
+import Predictions from '../components/Predictions.jsx'
+import TransferLater from '../components/TransferLater.jsx'
 import TransferNow from '../components/TransferNow.jsx'
 import Profile from './Profile.jsx'
 import './Dashboard.css'
@@ -22,16 +24,17 @@ const ALL_CURRENCIES = [
 
 function Dashboard({ user }) {
   const [activeTab, setActiveTab] = useState('rates')
+  const [transferHouseId, setTransferHouseId] = useState(null)
   const [showUserMenu, setShowUserMenu] = useState(false)
   const [showCurrencyMenu, setShowCurrencyMenu] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
   const [currency, setCurrency] = useState(() => {
-    return localStorage.getItem('aedirect-currency') || 'INR'
+    return localStorage.getItem('cashline-currency') || 'INR'
   })
 
   const handleCurrencyChange = (newCurrency) => {
     setCurrency(newCurrency)
-    localStorage.setItem('aedirect-currency', newCurrency)
+    localStorage.setItem('cashline-currency', newCurrency)
     setShowCurrencyMenu(false)
   }
 
@@ -39,7 +42,8 @@ function Dashboard({ user }) {
     try { await signOut(auth) } catch (err) { console.error('Logout error:', err) }
   }
 
-  const handleTransferClick = () => {
+  const handleTransferClick = (houseId) => {
+    setTransferHouseId(houseId || null)
     setActiveTab('transfer')
   }
 
@@ -71,7 +75,7 @@ function Dashboard({ user }) {
             <div className="navbar-left">
               <div className="navbar-logo">
                 <div className="navbar-logo-icon"><svg width="28" height="28" viewBox="0 0 40 40" fill="none"><path d="M20 4L34 12V28L20 36L6 28V12L20 4Z" fill="url(#navGrad)" stroke="rgba(255,255,255,0.2)" strokeWidth="1"/><path d="M20 12L28 16.5V25.5L20 30L12 25.5V16.5L20 12Z" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)" strokeWidth="0.5"/><defs><linearGradient id="navGrad" x1="6" y1="4" x2="34" y2="36"><stop offset="0%" stopColor="#6366f1"/><stop offset="100%" stopColor="#06b6d4"/></linearGradient></defs></svg></div>
-                <span className="navbar-logo-text">AEDirect</span>
+                <span className="navbar-logo-text">CashLine</span>
               </div>
             </div>
             <div className="navbar-right">
@@ -98,7 +102,7 @@ function Dashboard({ user }) {
           <div className="navbar-left">
             <div className="navbar-logo">
               <div className="navbar-logo-icon"><svg width="28" height="28" viewBox="0 0 40 40" fill="none"><path d="M20 4L34 12V28L20 36L6 28V12L20 4Z" fill="url(#navGrad)" stroke="rgba(255,255,255,0.2)" strokeWidth="1"/><path d="M20 12L28 16.5V25.5L20 30L12 25.5V16.5L20 12Z" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)" strokeWidth="0.5"/><defs><linearGradient id="navGrad" x1="6" y1="4" x2="34" y2="36"><stop offset="0%" stopColor="#6366f1"/><stop offset="100%" stopColor="#06b6d4"/></linearGradient></defs></svg></div>
-              <span className="navbar-logo-text">AEDirect</span>
+              <span className="navbar-logo-text">CashLine</span>
             </div>
           </div>
 
@@ -110,6 +114,14 @@ function Dashboard({ user }) {
             <button className={`navbar-tab ${activeTab === 'chatbot' ? 'active' : ''}`} onClick={() => setActiveTab('chatbot')} id="tab-chatbot">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
               AI Advisor
+            </button>
+            <button className={`navbar-tab ${activeTab === 'predictions' ? 'active' : ''}`} onClick={() => setActiveTab('predictions')} id="tab-predictions">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2a4 4 0 014 4c0 1.95-1.4 3.57-3.25 3.92A3.5 3.5 0 0116 13.5V14a2 2 0 01-2 2h-4a2 2 0 01-2-2v-.5a3.5 3.5 0 013.25-3.58A4 4 0 018 6a4 4 0 014-4z"/><line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="21" x2="14" y2="21"/></svg>
+              Predictions
+            </button>
+            <button className={`navbar-tab ${activeTab === 'transfer-later' ? 'active' : ''}`} onClick={() => setActiveTab('transfer-later')} id="tab-transfer-later">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              Transfer Later
             </button>
             <button className={`navbar-tab ${activeTab === 'transfer' ? 'active' : ''}`} onClick={() => setActiveTab('transfer')} id="tab-transfer">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -175,10 +187,12 @@ function Dashboard({ user }) {
       </nav>
 
       <main className="dashboard-content">
-        <div className="tab-content" key={activeTab + currency}>
+        <div className="tab-content" key={activeTab + currency + (activeTab === 'transfer' ? transferHouseId : '')}>
           {activeTab === 'rates' && <ExchangeRates currency={currency} onTransferClick={handleTransferClick} />}
           {activeTab === 'chatbot' && <Chatbot currency={currency} />}
-          {activeTab === 'transfer' && <TransferNow user={user} currency={currency} />}
+          {activeTab === 'predictions' && <Predictions currency={currency} onCurrencyChange={handleCurrencyChange} />}
+          {activeTab === 'transfer-later' && <TransferLater user={user} currency={currency} onTransferClick={handleTransferClick} />}
+          {activeTab === 'transfer' && <TransferNow user={user} currency={currency} preselectedHouseId={transferHouseId} />}
         </div>
       </main>
     </div>

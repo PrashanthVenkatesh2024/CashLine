@@ -97,7 +97,7 @@ function Login() {
                   </defs>
                 </svg>
               </div>
-              <span className="login-logo-text">AEDirect</span>
+              <span className="login-logo-text">CashLine</span>
             </div>
 
             <h1 className="login-branding-title">
@@ -141,7 +141,7 @@ function Login() {
           <div className="login-card">
             <div className="login-card-header">
               <h2>Welcome back</h2>
-              <p>Sign in to your AEDirect account</p>
+              <p>Sign in to your CashLine account</p>
             </div>
 
             {error && (

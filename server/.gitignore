@@ -1,6 +1,10 @@
 node_modules
 .env
-node_modules
 *.db
 *.db-wal
 *.db-shm
+ml/venv/
+ml/models/
+ml/data/
+ml/predictions.json
+ml/current_rates.json

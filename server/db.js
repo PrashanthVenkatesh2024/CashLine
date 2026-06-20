@@ -64,6 +64,28 @@ function initTables() {
     
     CREATE INDEX IF NOT EXISTS idx_snapshots_fetched 
       ON rate_snapshots(fetched_at);
+
+    CREATE TABLE IF NOT EXISTS rate_alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      target_rate REAL NOT NULL,
+      direction TEXT NOT NULL DEFAULT 'above',
+      amount_aed REAL NOT NULL,
+      destination_bank TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'watching',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      triggered_at TEXT,
+      triggered_house_id TEXT,
+      triggered_house_name TEXT,
+      triggered_rate REAL,
+      estimated_days INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_alerts_status
+      ON rate_alerts(status);
+    CREATE INDEX IF NOT EXISTS idx_alerts_email
+      ON rate_alerts(email, status);
   `)
 }
 
@@ -78,7 +100,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/uae-exchange.svg',
     color: '#1d3557',
     url: 'https://www.unimoni.com',
-    spread_pct: -0.0047,
+    spread_pct: -0.003,
     fees: 'No fees on online transfers',
     rating: 4.6,
     variation_seed: 1.0
@@ -90,7 +112,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/al-ansari.svg',
     color: '#e63946',
     url: 'https://www.alansariexchange.com',
-    spread_pct: -0.0062,
+    spread_pct: -0.009,
     fees: 'Free transfers above AED 1,000',
     rating: 4.5,
     variation_seed: 2.0
@@ -102,7 +124,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/lulu-exchange.svg',
     color: '#2a9d8f',
     url: 'https://www.luluexchange.com',
-    spread_pct: -0.0074,
+    spread_pct: -0.014,
     fees: 'Free for loyalty members',
     rating: 4.4,
     variation_seed: 3.0
@@ -114,7 +136,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/wall-street.svg',
     color: '#f4a261',
     url: 'https://www.wallstreetexchange.ae',
-    spread_pct: -0.0082,
+    spread_pct: -0.018,
     fees: 'AED 3 service charge',
     rating: 4.1,
     variation_seed: 4.0
@@ -126,7 +148,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/orient-exchange.svg',
     color: '#264653',
     url: 'https://www.orientexchange.com',
-    spread_pct: -0.0090,
+    spread_pct: -0.022,
     fees: 'Free first transfer',
     rating: 4.0,
     variation_seed: 5.0
@@ -138,7 +160,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/al-rostamani.svg',
     color: '#457b9d',
     url: 'https://www.alrostamaniexchange.com',
-    spread_pct: -0.0094,
+    spread_pct: -0.026,
     fees: 'AED 5 per transaction',
     rating: 4.3,
     variation_seed: 6.0
@@ -150,7 +172,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/al-fardan.svg',
     color: '#e9c46a',
     url: 'https://www.alfardanexchange.com',
-    spread_pct: -0.0101,
+    spread_pct: -0.031,
     fees: 'Premium rates for large amounts',
     rating: 4.2,
     variation_seed: 7.0
@@ -162,7 +184,7 @@ const HOUSE_DEFINITIONS = [
     logo: '/logos/city-exchange.svg',
     color: '#e76f51',
     url: 'https://www.cityexchange.ae',
-    spread_pct: -0.0110,
+    spread_pct: -0.036,
     fees: 'Varies by amount',
     rating: 3.9,
     variation_seed: 8.0
@@ -195,9 +217,25 @@ export function getAllHouses() {
 /**
  * Apply house spread to a mid-market rate.
  * Uses percentage-based spread so it scales correctly across currencies.
+ * Uses 6 decimal places for sub-1 rates to preserve spread differences.
+ * Adds per-currency spread variation so rankings differ across currencies.
  */
-export function applySpread(midRate, spreadPct) {
-  return parseFloat((midRate * (1 + spreadPct)).toFixed(4))
+export function applySpread(midRate, spreadPct, houseId = '', currency = '') {
+  // Per-currency spread variation: deterministic hash-based offset
+  // This ensures different houses rank differently for each currency
+  let currencyOffset = 0
+  if (houseId && currency) {
+    let hash = 0
+    const key = houseId + ':' + currency
+    for (let i = 0; i < key.length; i++) {
+      hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0
+    }
+    // Offset range: ±0.012 (enough to reshuffle rankings)
+    currencyOffset = ((hash % 2400) / 100000)
+  }
+  const adjustedSpread = spreadPct + currencyOffset
+  const decimals = midRate < 1 ? 6 : 4
+  return parseFloat((midRate * (1 + adjustedSpread)).toFixed(decimals))
 }
 
 /**
@@ -206,6 +244,7 @@ export function applySpread(midRate, spreadPct) {
 export function insertSnapshots(midMarketRate, currency, timestamp) {
   const d = getDb()
   const houses = getAllHouses()
+  const decimals = midMarketRate < 1 ? 6 : 4
   const insert = d.prepare(`
     INSERT INTO rate_snapshots (house_id, currency, rate, mid_market_rate, fetched_at)
     VALUES (?, ?, ?, ?, ?)
@@ -213,8 +252,8 @@ export function insertSnapshots(midMarketRate, currency, timestamp) {
 
   const insertAll = d.transaction(() => {
     for (const house of houses) {
-      const houseRate = applySpread(midMarketRate, house.spread_pct)
-      insert.run(house.id, currency, houseRate, midMarketRate, timestamp)
+      const houseRate = applySpread(midMarketRate, house.spread_pct, house.id, currency)
+      insert.run(house.id, currency, houseRate, parseFloat(midMarketRate.toFixed(decimals)), timestamp)
     }
   })
 
@@ -286,4 +325,46 @@ export function getLatestMidMarketRate(currency = 'INR') {
     'SELECT mid_market_rate FROM rate_snapshots WHERE currency = ? ORDER BY fetched_at DESC LIMIT 1'
   ).get(currency)
   return row ? row.mid_market_rate : null
+}
+
+// --- Rate Alert Helpers ---
+
+export function createRateAlert({ email, currency, targetRate, direction, amountAED, destinationBank, estimatedDays }) {
+  const d = getDb()
+  const result = d.prepare(`
+    INSERT INTO rate_alerts (email, currency, target_rate, direction, amount_aed, destination_bank, estimated_days)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(email, currency, targetRate, direction || 'above', amountAED, destinationBank, estimatedDays || null)
+  return result.lastInsertRowid
+}
+
+export function getActiveAlerts(email) {
+  return getDb().prepare(
+    'SELECT * FROM rate_alerts WHERE email = ? ORDER BY created_at DESC'
+  ).all(email)
+}
+
+export function getAlertById(id) {
+  return getDb().prepare('SELECT * FROM rate_alerts WHERE id = ?').get(id)
+}
+
+export function cancelAlert(id) {
+  return getDb().prepare(
+    "UPDATE rate_alerts SET status = 'cancelled' WHERE id = ? AND status = 'watching'"
+  ).run(id)
+}
+
+export function triggerAlert(id, houseId, houseName, rate) {
+  return getDb().prepare(`
+    UPDATE rate_alerts 
+    SET status = 'triggered', triggered_at = datetime('now'), 
+        triggered_house_id = ?, triggered_house_name = ?, triggered_rate = ?
+    WHERE id = ? AND status = 'watching'
+  `).run(houseId, houseName, rate, id)
+}
+
+export function getWatchingAlerts() {
+  return getDb().prepare(
+    "SELECT * FROM rate_alerts WHERE status = 'watching'"
+  ).all()
 }

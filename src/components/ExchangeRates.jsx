@@ -9,7 +9,7 @@ import {
   Filler,
   Tooltip
 } from 'chart.js'
-import { sortedByRate as mockSorted, bestExchangeHouse as mockBest, marketSummary as mockSummary } from '../data/mockData.js'
+import { getExchangeDataForCurrency } from '../data/mockData.js'
 import './ExchangeRates.css'
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip)
@@ -66,6 +66,14 @@ function MiniChart({ data, color, isPositive }) {
   )
 }
 
+// Adaptive decimal formatting: 4 decimals for sub-1 rates, 2 for larger
+function fmtRate(rate) {
+  return rate < 1 ? rate.toFixed(4) : rate.toFixed(2)
+}
+function fmtChange(val) {
+  return Math.abs(val) < 0.005 ? Math.abs(val).toFixed(4) : Math.abs(val).toFixed(2)
+}
+
 function ExchangeRates({ currency = 'INR', onTransferClick }) {
   const currencySymbol = { INR: '₹', PKR: '₨', PHP: '₱', BDT: '৳', LKR: 'Rs', NPR: 'Rs', EGP: 'E£', EUR: '€', GBP: '£', USD: '$' }[currency] || ''
   const [exchangeHouses, setExchangeHouses] = useState(null)
@@ -97,11 +105,15 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
       setLoading(false)
     } catch (err) {
       console.warn('Failed to fetch live rates, using fallback:', err.message)
-      // Fallback to mock data
-      setExchangeHouses(mockSorted)
-      setBestHouse(mockBest)
-      setSummary(mockSummary)
-      setSparklines({})
+      // Fallback to currency-specific mock data
+      const mockData = getExchangeDataForCurrency(currency)
+      setExchangeHouses(mockData.sortedByRate)
+      setBestHouse(mockData.bestExchangeHouse)
+      setSummary(mockData.marketSummary)
+      // Build sparkline map from mock house data
+      const mockSparklines = {}
+      mockData.sortedByRate.forEach(h => { mockSparklines[h.id] = h.sparkline })
+      setSparklines(mockSparklines)
       setError('Using cached data — live rates temporarily unavailable')
       setLoading(false)
     }
@@ -149,15 +161,15 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
         <div className="rates-header-stats">
           <div className="header-stat">
             <span className="header-stat-label">Avg Rate</span>
-            <span className="header-stat-value">{currencySymbol}{summary.averageRate}</span>
+            <span className="header-stat-value">{currencySymbol}{fmtRate(summary.averageRate)}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Best</span>
-            <span className="header-stat-value best">{currencySymbol}{summary.highestRate}</span>
+            <span className="header-stat-value best">{currencySymbol}{fmtRate(summary.highestRate)}</span>
           </div>
           <div className="header-stat">
             <span className="header-stat-label">Spread</span>
-            <span className="header-stat-value">{currencySymbol}{(summary.highestRate - summary.lowestRate).toFixed(2)}</span>
+            <span className="header-stat-value">{currencySymbol}{fmtChange(summary.highestRate - summary.lowestRate)}</span>
           </div>
         </div>
       </div>
@@ -196,16 +208,16 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
           <div className="best-rate-right">
             <div className="best-rate-number">
               <span className="best-rate-currency">1 AED =</span>
-              <span className="best-rate-amount">{currencySymbol}{bestHouse.currentRate.toFixed(2)}</span>
+              <span className="best-rate-amount">{currencySymbol}{fmtRate(bestHouse.currentRate)}</span>
               <span className={`best-rate-change ${bestHouse.currentRate >= bestHouse.previousRate ? 'positive' : 'negative'}`}>
                 {bestHouse.currentRate >= bestHouse.previousRate ? '▲' : '▼'}
-                {Math.abs(bestHouse.currentRate - bestHouse.previousRate).toFixed(2)}
+                {fmtChange(bestHouse.currentRate - bestHouse.previousRate)}
               </span>
             </div>
             <button
               className="best-rate-btn"
               id="best-rate-transfer-btn"
-              onClick={() => onTransferClick && onTransferClick()}
+              onClick={() => onTransferClick && onTransferClick(bestHouse.id)}
             >
               Transfer Now
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -221,8 +233,9 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
       <div className="rates-grid stagger-children">
         {exchangeHouses.map((house, index) => {
           const isPositive = house.currentRate >= house.previousRate
-          const change = (house.currentRate - house.previousRate).toFixed(2)
-          const changePercent = ((house.currentRate - house.previousRate) / house.previousRate * 100).toFixed(3)
+          const changeDelta = house.currentRate - house.previousRate
+          const changeStr = fmtChange(changeDelta)
+          const changePercent = ((changeDelta) / house.previousRate * 100).toFixed(3)
           const isBest = index === 0
           const houseSparkline = sparklines[house.id] || []
 
@@ -268,10 +281,10 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
               <div className="rate-card-rate">
                 <div className="rate-card-rate-main">
                   <span className="rate-card-label">1 AED =</span>
-                  <span className="rate-card-value">{currencySymbol}{house.currentRate.toFixed(2)}</span>
+                  <span className="rate-card-value">{currencySymbol}{fmtRate(house.currentRate)}</span>
                 </div>
                 <span className={`rate-card-change ${isPositive ? 'positive' : 'negative'}`}>
-                  {isPositive ? '↑' : '↓'} {Math.abs(change)} ({isPositive ? '+' : ''}{changePercent}%)
+                  {isPositive ? '↑' : '↓'} {changeStr} ({isPositive ? '+' : ''}{changePercent}%)
                 </span>
               </div>
 
@@ -284,7 +297,7 @@ function ExchangeRates({ currency = 'INR', onTransferClick }) {
 
               <button
                 className="rate-card-btn"
-                onClick={() => onTransferClick && onTransferClick()}
+                onClick={() => onTransferClick && onTransferClick(house.id)}
               >
                 Transfer Now
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">

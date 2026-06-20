@@ -1,10 +1,27 @@
 import { getDb, insertSnapshots, getSnapshotCount, getAllHouses, applySpread, CURRENCY_CODES } from '../db.js'
 
 const API_URL = 'https://open.er-api.com/v6/latest/AED'
-const FETCH_INTERVAL_MS = 60 * 60 * 1000  // 1 hour
+const API_FETCH_INTERVAL_MS = 60 * 60 * 1000   // Real API fetch every 1 hour
+const SIM_UPDATE_INTERVAL_MS = 60 * 1000        // Simulated update every 1 minute
 const SEED_DAYS = 30
 
-let fetchTimer = null
+let apiFetchTimer = null
+let simUpdateTimer = null
+
+// Store the latest known mid-market rates for simulation
+let latestMidRates = {}
+
+/**
+ * Simple seeded pseudo-random number generator (deterministic per house+currency)
+ */
+function seededRandom(seed) {
+  let s = Math.floor(seed) % 233280
+  if (s <= 0) s += 233280
+  return function() {
+    s = (s * 9301 + 49297) % 233280
+    return s / 233280
+  }
+}
 
 /**
  * Fetch all supported currency rates from the free API
@@ -28,18 +45,21 @@ async function fetchAllRates() {
 }
 
 /**
- * Fetch and store current rates for all currencies
+ * Fetch and store current rates from real API for all currencies
  */
 async function fetchAndStore() {
   try {
     const allRates = await fetchAllRates()
     const timestamp = new Date().toISOString()
     
+    // Update our stored mid-market rates
+    latestMidRates = { ...allRates }
+    
     for (const [currency, midRate] of Object.entries(allRates)) {
       insertSnapshots(midRate, currency, timestamp)
     }
     
-    console.log(`   📈 Rates updated (${Object.keys(allRates).length} currencies) at ${new Date().toLocaleTimeString()}`)
+    console.log(`   📈 API rates updated (${Object.keys(allRates).length} currencies) at ${new Date().toLocaleTimeString()}`)
     return allRates
   } catch (error) {
     console.error('   ❌ Rate fetch failed:', error.message)
@@ -48,25 +68,44 @@ async function fetchAndStore() {
 }
 
 /**
- * Simple seeded pseudo-random number generator (deterministic per house+currency)
+ * Generate a simulated rate update with small random fluctuations.
+ * Each call produces a slightly different mid-market rate per currency,
+ * simulating realistic minute-by-minute market movements.
  */
-function seededRandom(seed) {
-  let s = Math.floor(seed) % 233280
-  if (s <= 0) s += 233280
-  return function() {
-    s = (s * 9301 + 49297) % 233280
-    return s / 233280
+function simulateRateUpdate() {
+  if (Object.keys(latestMidRates).length === 0) return
+
+  const timestamp = new Date().toISOString()
+  
+  for (const [currency, baseRate] of Object.entries(latestMidRates)) {
+    // Scale volatility to rate magnitude (~0.02% per minute)
+    const volatility = baseRate * 0.0002
+    // Random walk with slight mean reversion
+    const fluctuation = (Math.random() - 0.5) * 2 * volatility
+    
+    // Apply fluctuation to the stored base rate
+    const newMidRate = baseRate + fluctuation
+    
+    // Update the stored rate so it drifts naturally over time
+    latestMidRates[currency] = newMidRate
+    
+    insertSnapshots(newMidRate, currency, timestamp)
+  }
+  
+  // Log occasionally (every ~5 minutes) to avoid spam
+  const sec = new Date().getSeconds()
+  const min = new Date().getMinutes()
+  if (min % 5 === 0 && sec < 5) {
+    const sample = Object.entries(latestMidRates).slice(0, 3).map(([k, v]) => `${k}:${v.toFixed(4)}`).join(', ')
+    console.log(`   🔄 Simulated update (${sample}, ...) at ${new Date().toLocaleTimeString()}`)
   }
 }
 
 /**
- * Seed historical data for all currencies.
- * Uses a mean-reverting random walk (Ornstein-Uhlenbeck style) with:
- * - Per-house unique drift, volatility, and phase offsets
- * - Smooth 3-point moving average to eliminate spikes
- * - Gradual cubic-interpolation convergence to current rate (last 48h)
+ * Seed historical data for all currencies (async to avoid blocking Express).
+ * Uses per-currency transactions with event loop yields between them.
  */
-function seedHistoricalData(currentRates) {
+async function seedHistoricalData(currentRates) {
   const existingCount = getSnapshotCount()
   if (existingCount > 0) {
     console.log(`   📊 Database has ${existingCount} existing snapshots, skipping seed`)
@@ -85,42 +124,36 @@ function seedHistoricalData(currentRates) {
     VALUES (?, ?, ?, ?, ?)
   `)
 
-  const seedAll = db.transaction(() => {
-    for (const [currency, currentMidRate] of Object.entries(currentRates)) {
-      // Scale volatility to rate magnitude
-      const baseVolatility = currentMidRate * 0.00045
+  const yieldToEventLoop = () => new Promise(resolve => setImmediate(resolve))
 
+  for (const [currency, currentMidRate] of Object.entries(currentRates)) {
+    const baseVolatility = currentMidRate * 0.00045
+    const decimals = currentMidRate < 1 ? 6 : 4
+
+    const seedCurrency = db.transaction(() => {
       for (const house of houses) {
-        // Unique seed per house+currency
         const seed = house.variation_seed * 1000 + currency.charCodeAt(0) * 7 + currency.charCodeAt(1) * 13
         const rng = seededRandom(seed)
 
-        // ---- Per-house unique characteristics ----
-        const driftBias = (rng() - 0.5) * baseVolatility * 0.4    // some houses trend up, some down
-        const volMultiplier = 0.6 + rng() * 0.8                   // volatility varies 0.6x–1.4x
-        const meanRevStrength = 0.02 + rng() * 0.06               // how fast it snaps back to mean
-        const phaseShift = rng() * Math.PI * 2                    // offset for slow wave
-        const waveAmplitude = baseVolatility * (0.3 + rng() * 0.6)  // unique wave amplitude
-        const wavePeriod = 80 + Math.floor(rng() * 160)           // wave period 80-240 hours
+        const driftBias = (rng() - 0.5) * baseVolatility * 0.4
+        const volMultiplier = 0.6 + rng() * 0.8
+        const meanRevStrength = 0.02 + rng() * 0.06
+        const phaseShift = rng() * Math.PI * 2
+        const waveAmplitude = baseVolatility * (0.3 + rng() * 0.6)
+        const wavePeriod = 80 + Math.floor(rng() * 160)
 
-        // Starting point: slightly offset from current rate
         const startOffset = (rng() - 0.5) * currentMidRate * 0.006
         let walkRate = currentMidRate + startOffset
 
         const rawRates = []
-        const meanRate = currentMidRate * (1 + (rng() - 0.5) * 0.002)  // each house orbits a slightly different mean
+        const meanRate = currentMidRate * (1 + (rng() - 0.5) * 0.002)
 
         for (let i = hoursToSeed; i >= 1; i--) {
-          // Slow sinusoidal wave for macro trend
           const wave = Math.sin(2 * Math.PI * i / wavePeriod + phaseShift) * waveAmplitude
-
-          // Mean-reverting noise
           const meanReversion = (meanRate - walkRate) * meanRevStrength
           const noise = (rng() - 0.5) * baseVolatility * volMultiplier
-          
           walkRate += meanReversion + noise + driftBias * 0.1 + wave * 0.15
 
-          // Keep within realistic bounds (±0.6% of current)
           const lower = currentMidRate * 0.994
           const upper = currentMidRate * 1.004
           if (walkRate < lower) walkRate = lower + rng() * baseVolatility
@@ -129,39 +162,33 @@ function seedHistoricalData(currentRates) {
           rawRates.push(walkRate)
         }
 
-        // 3-point moving average smoothing to remove spikes
         const smoothed = []
         for (let j = 0; j < rawRates.length; j++) {
-          if (j === 0) {
-            smoothed.push((rawRates[0] * 2 + rawRates[1]) / 3)
-          } else if (j === rawRates.length - 1) {
-            smoothed.push((rawRates[j - 1] + rawRates[j] * 2) / 3)
-          } else {
-            smoothed.push((rawRates[j - 1] + rawRates[j] + rawRates[j + 1]) / 3)
-          }
+          if (j === 0) smoothed.push((rawRates[0] * 2 + rawRates[1]) / 3)
+          else if (j === rawRates.length - 1) smoothed.push((rawRates[j - 1] + rawRates[j] * 2) / 3)
+          else smoothed.push((rawRates[j - 1] + rawRates[j] + rawRates[j + 1]) / 3)
         }
 
-        // Smooth convergence over the last 48 hours using cubic interpolation
         const convergeHours = 48
         const convergeStart = smoothed.length - convergeHours
         for (let j = convergeStart; j < smoothed.length; j++) {
-          const progress = (j - convergeStart) / (convergeHours - 1)  // 0→1
-          const weight = progress * progress * (3 - 2 * progress)    // smoothstep
+          const progress = (j - convergeStart) / (convergeHours - 1)
+          const weight = progress * progress * (3 - 2 * progress)
           smoothed[j] = smoothed[j] * (1 - weight) + currentMidRate * weight
         }
 
-        // Write to database
         for (let j = 0; j < smoothed.length; j++) {
-          const i = hoursToSeed - j  // hours ago
-          const houseRate = applySpread(parseFloat(smoothed[j].toFixed(6)), house.spread_pct)
+          const i = hoursToSeed - j
+          const houseRate = applySpread(parseFloat(smoothed[j].toFixed(decimals)), house.spread_pct, house.id, currency)
           const timestamp = new Date(now - i * 60 * 60 * 1000).toISOString()
-          insert.run(house.id, currency, houseRate, parseFloat(smoothed[j].toFixed(6)), timestamp)
+          insert.run(house.id, currency, houseRate, parseFloat(smoothed[j].toFixed(decimals)), timestamp)
         }
       }
-    }
-  })
+    })
 
-  seedAll()
+    seedCurrency()
+    await yieldToEventLoop()  // Let Express handle requests between currencies
+  }
 
   const totalPoints = hoursToSeed * houses.length * Object.keys(currentRates).length
   console.log(`   ✅ Seeded ${totalPoints.toLocaleString()} data points (${hoursToSeed}h × ${houses.length} houses × ${Object.keys(currentRates).length} currencies)`)
@@ -187,11 +214,12 @@ export async function startRateFetcher() {
 
   // Seed historical data if database is empty
   if (needsSeed && allRates) {
-    seedHistoricalData(allRates)
+    await seedHistoricalData(allRates)
   }
 
   // Insert the current live snapshot for all currencies
   if (allRates) {
+    latestMidRates = { ...allRates }
     const timestamp = new Date().toISOString()
     for (const [currency, midRate] of Object.entries(allRates)) {
       insertSnapshots(midRate, currency, timestamp)
@@ -199,14 +227,22 @@ export async function startRateFetcher() {
     console.log(`   ✅ Live rates stored at ${new Date().toLocaleTimeString()}`)
   }
 
-  // Schedule hourly updates
-  fetchTimer = setInterval(fetchAndStore, FETCH_INTERVAL_MS)
-  console.log(`   ⏰ Next update in ${FETCH_INTERVAL_MS / 60000} minutes`)
+  // Schedule real API fetches every hour
+  apiFetchTimer = setInterval(fetchAndStore, API_FETCH_INTERVAL_MS)
+  console.log(`   ⏰ Real API update every ${API_FETCH_INTERVAL_MS / 60000} minutes`)
+
+  // Schedule simulated updates every minute (for realistic fluctuations between API fetches)
+  simUpdateTimer = setInterval(simulateRateUpdate, SIM_UPDATE_INTERVAL_MS)
+  console.log(`   🔄 Simulated rate updates every ${SIM_UPDATE_INTERVAL_MS / 1000} seconds`)
 }
 
 export function stopRateFetcher() {
-  if (fetchTimer) {
-    clearInterval(fetchTimer)
-    fetchTimer = null
+  if (apiFetchTimer) {
+    clearInterval(apiFetchTimer)
+    apiFetchTimer = null
+  }
+  if (simUpdateTimer) {
+    clearInterval(simUpdateTimer)
+    simUpdateTimer = null
   }
 }

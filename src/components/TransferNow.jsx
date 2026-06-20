@@ -16,7 +16,7 @@ const CURRENCY_MAP = {
   USD: { symbol: '$', flag: '🇺🇸', country: 'United States' },
 }
 
-function TransferNow({ user, currency = 'INR' }) {
+function TransferNow({ user, currency = 'INR', preselectedHouseId }) {
   const currencyInfo = CURRENCY_MAP[currency] || { symbol: '', flag: '', country: '' }
 
   // Exchange houses from API
@@ -27,8 +27,8 @@ function TransferNow({ user, currency = 'INR' }) {
 
   // Form fields
   const [amount, setAmount] = useState('')
-  const [originBank, setOriginBank] = useState(() => localStorage.getItem('aedirect-bank-origin') || '')
-  const [destBank, setDestBank] = useState(() => localStorage.getItem(`aedirect-bank-dest-${currency}`) || '')
+
+  const [destBank, setDestBank] = useState(() => localStorage.getItem(`cashline-bank-dest-${currency}`) || '')
 
   // Transfer state
   const [transferring, setTransferring] = useState(false)
@@ -42,8 +42,13 @@ function TransferNow({ user, currency = 'INR' }) {
       if (!res.ok) throw new Error('Failed to fetch rates')
       const data = await res.json()
       setExchangeHouses(data.sortedByRate || [])
-      if (data.sortedByRate?.length > 0 && !selectedHouseId) {
-        setSelectedHouseId(data.sortedByRate[0].id)
+      // On initial load, select the preselected house if provided, otherwise best rate
+      if (data.sortedByRate?.length > 0) {
+        if (preselectedHouseId && data.sortedByRate.some(h => h.id === preselectedHouseId)) {
+          setSelectedHouseId(preselectedHouseId)
+        } else if (!selectedHouseId) {
+          setSelectedHouseId(data.sortedByRate[0].id)
+        }
       }
       setError(null)
     } catch (err) {
@@ -51,22 +56,29 @@ function TransferNow({ user, currency = 'INR' }) {
     } finally {
       setLoading(false)
     }
-  }, [currency])
+  }, [currency, preselectedHouseId])
 
   useEffect(() => {
     setLoading(true)
     setSelectedHouseId('')
-    setDestBank(localStorage.getItem(`aedirect-bank-dest-${currency}`) || '')
+    setDestBank(localStorage.getItem(`cashline-bank-dest-${currency}`) || '')
     fetchHouses()
   }, [fetchHouses, currency])
 
-  // Persist bank accounts
+  // When preselectedHouseId changes (e.g., user clicked a specific house's Transfer Now),
+  // update the selection if the house exists in our loaded list
   useEffect(() => {
-    if (originBank) localStorage.setItem('aedirect-bank-origin', originBank)
-  }, [originBank])
+    if (preselectedHouseId && exchangeHouses.length > 0) {
+      if (exchangeHouses.some(h => h.id === preselectedHouseId)) {
+        setSelectedHouseId(preselectedHouseId)
+      }
+    }
+  }, [preselectedHouseId, exchangeHouses])
+
+  // Persist bank accounts
 
   useEffect(() => {
-    if (destBank) localStorage.setItem(`aedirect-bank-dest-${currency}`, destBank)
+    if (destBank) localStorage.setItem(`cashline-bank-dest-${currency}`, destBank)
   }, [destBank, currency])
 
   // Derived values
@@ -85,7 +97,6 @@ function TransferNow({ user, currency = 'INR' }) {
   // Validation
   const isValid = selectedHouseId &&
     parsedAmount > 0 &&
-    originBank.trim().length >= 4 &&
     destBank.trim().length >= 4
 
   // Handle transfer
@@ -102,7 +113,7 @@ function TransferNow({ user, currency = 'INR' }) {
           exchangeHouseId: selectedHouseId,
           amount: parsedAmount,
           currency,
-          originBankAccount: originBank.trim(),
+
           destinationBankAccount: destBank.trim(),
           userEmail: user?.email || ''
         })
@@ -201,10 +212,7 @@ function TransferNow({ user, currency = 'INR' }) {
               <span className="success-detail-label">Applied Rate</span>
               <span className="success-detail-value">1 AED = {tx.currencySymbol}{tx.appliedRate}</span>
             </div>
-            <div className="success-detail">
-              <span className="success-detail-label">Origin Bank (UAE)</span>
-              <span className="success-detail-value mono">{tx.originBankAccount}</span>
-            </div>
+
             <div className="success-detail">
               <span className="success-detail-label">Destination Bank ({tx.destinationCountry})</span>
               <span className="success-detail-value mono">{tx.destinationBankAccount}</span>
@@ -220,7 +228,7 @@ function TransferNow({ user, currency = 'INR' }) {
             <div className="success-savings-card">
               <div className="savings-icon">💰</div>
               <div className="savings-info">
-                <span className="savings-label">You saved with AEDirect</span>
+                <span className="savings-label">You saved with CashLine</span>
                 <span className="savings-value">{tx.currencySymbol}{parseFloat(tx.savings).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
                 <span className="savings-sub">{tx.savingsPercent}% better than worst rate</span>
               </div>
@@ -302,7 +310,7 @@ function TransferNow({ user, currency = 'INR' }) {
                     </div>
                   </div>
                   <div className="house-option-right">
-                    <span className="house-option-rate">{currencyInfo.symbol}{house.currentRate.toFixed(4)}</span>
+                    <span className="house-option-rate">{currencyInfo.symbol}{house.currentRate < 1 ? house.currentRate.toFixed(6) : house.currentRate.toFixed(4)}</span>
                     {idx === 0 && <span className="house-option-best-badge">Best</span>}
                   </div>
                   {selectedHouseId === house.id && (
@@ -374,19 +382,6 @@ function TransferNow({ user, currency = 'INR' }) {
             <div className="bank-fields">
               <div className="bank-field-group">
                 <label className="bank-field-label">
-                  🇦🇪 Origin Bank Account (UAE)
-                </label>
-                <input
-                  type="text"
-                  className="bank-field-input"
-                  placeholder="Enter your UAE bank account number"
-                  value={originBank}
-                  onChange={(e) => setOriginBank(e.target.value)}
-                  id="origin-bank-input"
-                />
-              </div>
-              <div className="bank-field-group">
-                <label className="bank-field-label">
                   {currencyInfo.flag} Destination Bank Account ({currencyInfo.country})
                 </label>
                 <input
@@ -443,7 +438,7 @@ function TransferNow({ user, currency = 'INR' }) {
                     <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
                     <polyline points="17 6 23 6 23 12"/>
                   </svg>
-                  AEDirect Savings
+                  CashLine Savings
                 </div>
                 <div className="savings-amount">
                   {currencyInfo.symbol}{savings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -491,7 +486,7 @@ function TransferNow({ user, currency = 'INR' }) {
             {!isValid && parsedAmount > 0 && (
               <div className="validation-hints">
                 {!selectedHouseId && <span>• Select an exchange house</span>}
-                {originBank.trim().length < 4 && <span>• Enter origin bank account (min 4 chars)</span>}
+
                 {destBank.trim().length < 4 && <span>• Enter destination bank account (min 4 chars)</span>}
               </div>
             )}

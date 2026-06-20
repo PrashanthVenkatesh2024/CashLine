@@ -22,11 +22,10 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
   const [deleteError, setDeleteError] = useState('')
   const [saved, setSaved] = useState(false)
   const [bankSaved, setBankSaved] = useState(false)
-  const [originBank, setOriginBank] = useState(() => localStorage.getItem('aedirect-bank-origin') || '')
   const [destBanks, setDestBanks] = useState(() => {
     const banks = {}
     CURRENCIES.forEach(c => {
-      banks[c.code] = localStorage.getItem(`aedirect-bank-dest-${c.code}`) || ''
+      banks[c.code] = localStorage.getItem(`cashline-bank-dest-${c.code}`) || ''
     })
     return banks
   })
@@ -43,16 +42,10 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
     setTimeout(() => setSaved(false), 2000)
   }
 
-  const handleOriginBankChange = (value) => {
-    setOriginBank(value)
-    localStorage.setItem('aedirect-bank-origin', value)
-    setBankSaved(true)
-    setTimeout(() => setBankSaved(false), 2000)
-  }
 
   const handleDestBankChange = (code, value) => {
     setDestBanks(prev => ({ ...prev, [code]: value }))
-    localStorage.setItem(`aedirect-bank-dest-${code}`, value)
+    localStorage.setItem(`cashline-bank-dest-${code}`, value)
     setBankSaved(true)
     setTimeout(() => setBankSaved(false), 2000)
   }
@@ -185,18 +178,6 @@ function Profile({ user, onBack, currency, onCurrencyChange }) {
             Add your bank account numbers for transfers. These are used when making transfers via the Transfer Now tab.
           </p>
 
-          {/* Origin Bank */}
-          <div className="bank-account-section">
-            <h4 className="bank-section-title">🇦🇪 Origin Bank Account (UAE)</h4>
-            <input
-              type="text"
-              className="bank-account-input"
-              placeholder="Enter your UAE bank account number"
-              value={originBank}
-              onChange={(e) => handleOriginBankChange(e.target.value)}
-              id="profile-origin-bank"
-            />
-          </div>
 
           {/* Destination Banks */}
           <div className="bank-account-section">

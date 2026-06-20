@@ -16,7 +16,7 @@ function generateReceiptNumber() {
 
 /**
  * POST /api/transfer
- * Body: { exchangeHouseId, amount, currency, originBankAccount, destinationBankAccount, userEmail }
+ * Body: { exchangeHouseId, amount, currency, destinationBankAccount, userEmail }
  */
 router.post('/', async (req, res) => {
   try {
@@ -24,7 +24,6 @@ router.post('/', async (req, res) => {
       exchangeHouseId,
       amount,
       currency,
-      originBankAccount,
       destinationBankAccount,
       userEmail
     } = req.body
@@ -38,9 +37,6 @@ router.post('/', async (req, res) => {
     }
     if (!currency || !CURRENCY_CODES.includes(currency.toUpperCase())) {
       return res.status(400).json({ error: `Unsupported currency: ${currency}` })
-    }
-    if (!originBankAccount || originBankAccount.trim().length < 4) {
-      return res.status(400).json({ error: 'Please enter a valid origin bank account number.' })
     }
     if (!destinationBankAccount || destinationBankAccount.trim().length < 4) {
       return res.status(400).json({ error: 'Please enter a valid destination bank account number.' })
@@ -100,7 +96,6 @@ router.post('/', async (req, res) => {
       appliedRate: appliedRate.toFixed(4),
       midMarketRate: midMarketRate?.toFixed(4) || 'N/A',
       bestAvailableRate: bestRate.toFixed(4),
-      originBankAccount: originBankAccount.trim(),
       destinationBankAccount: destinationBankAccount.trim(),
       destinationCountry,
       userEmail,

@@ -1,5 +1,5 @@
 {
-  "name": "aedirect",
+  "name": "cashline",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@google/genai": "^2.0.0",
+    "@jridgewell/gen-mapping": "^0.3.13",
     "chart.js": "^4.4.0",
     "firebase": "^10.7.0",
     "react": "^18.2.0",
@@ -21,6 +22,7 @@
     "@types/react": "^18.2.37",
     "@types/react-dom": "^18.2.15",
     "@vitejs/plugin-react": "^4.2.0",
+    "puppeteer": "^25.0.4",
     "vite": "^5.0.0"
   }
 }

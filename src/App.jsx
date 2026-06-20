@@ -47,7 +47,7 @@ function App() {
             </svg>
           </div>
           <div className="app-loading-spinner"></div>
-          <p>Loading AEDirect...</p>
+          <p>Loading CashLine...</p>
         </div>
       </div>
     )

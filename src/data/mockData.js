@@ -1,49 +1,115 @@
-// Mock exchange rate data for Phase 1
-// Simulates realistic AED to INR rates across UAE exchange houses
+// Mock exchange rate data — multi-currency support
+// Simulates realistic AED → X rates across UAE exchange houses
+// Each house has unique rates and sparkline fluctuations per currency
 
-const BASE_RATE = 22.65; // Approximate current AED to INR rate
+// Base mid-market rates for AED → currency (approximate real-world rates)
+const BASE_RATES = {
+  INR: 22.65,
+  PKR: 76.30,
+  PHP: 15.35,
+  BDT: 30.10,
+  LKR: 81.50,
+  NPR: 36.25,
+  EGP: 13.50,
+  EUR: 0.25,
+  GBP: 0.21,
+  USD: 0.2723,
+};
+
+// Spread percentages for each house (negative = customer gets less)
+const HOUSE_SPREADS = {
+  'uae-exchange': -0.003,
+  'al-ansari': -0.009,
+  'lulu-exchange': -0.014,
+  'wall-street': -0.018,
+  'orient-exchange': -0.022,
+  'al-rostamani': -0.026,
+  'al-fardan': -0.031,
+  'city-exchange': -0.036,
+};
+
+// Simple seeded pseudo-random number generator for deterministic data
+function seededRandom(seed) {
+  let s = Math.floor(seed) % 233280;
+  if (s <= 0) s += 233280;
+  return function () {
+    s = (s * 9301 + 49297) % 233280;
+    return s / 233280;
+  };
+}
 
 function generateHistoricalData(days, baseRate, volatility = 0.15) {
   const data = [];
-  let rate = baseRate - (volatility * 2);
+  let rate = baseRate - volatility * 2;
   const now = Date.now();
   for (let i = days; i >= 0; i--) {
     rate += (Math.random() - 0.48) * volatility;
     rate = Math.max(baseRate - 1.5, Math.min(baseRate + 1.5, rate));
     data.push({
-      date: new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      rate: parseFloat(rate.toFixed(4))
+      date: new Date(now - i * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0],
+      rate: parseFloat(rate.toFixed(baseRate < 1 ? 6 : 4)),
     });
   }
   return data;
 }
 
-function generateSparklineData(days = 30, baseRate = BASE_RATE, seed = 0) {
+/**
+ * Generate sparkline data with unique per-house-per-currency patterns
+ * Uses a seed based on houseIndex + currency for deterministic but varied results
+ */
+function generateSparklineData(
+  days = 30,
+  baseRate,
+  houseIndex = 0,
+  currencyCode = 'INR'
+) {
+  // Create a unique seed from house index + currency chars
+  const currSeed =
+    currencyCode.charCodeAt(0) * 7 + currencyCode.charCodeAt(1) * 13;
+  const seed = (houseIndex + 1) * 1000 + currSeed;
+  const rng = seededRandom(seed);
+
+  // Per-house unique characteristics
+  const volatility = baseRate * 0.0003 * (0.6 + rng() * 0.8);
+  const driftBias = (rng() - 0.5) * volatility * 0.4;
+  const phaseShift = rng() * Math.PI * 2;
+  const wavePeriod = 15 + Math.floor(rng() * 30);
+  const waveAmp = volatility * (0.3 + rng() * 0.6);
+
   const data = [];
-  let rate = baseRate + (seed * 0.1 - 0.3);
+  let rate = baseRate + (rng() - 0.5) * baseRate * 0.004;
+
   for (let i = 0; i < days; i++) {
-    rate += (Math.random() - 0.48) * 0.08;
-    rate = Math.max(baseRate - 0.8, Math.min(baseRate + 0.8, rate));
-    data.push(parseFloat(rate.toFixed(4)));
+    const wave = Math.sin((2 * Math.PI * i) / wavePeriod + phaseShift) * waveAmp;
+    const noise = (rng() - 0.5) * volatility;
+    const meanReversion = (baseRate - rate) * (0.02 + rng() * 0.04);
+    rate += meanReversion + noise + driftBias * 0.1 + wave * 0.15;
+
+    // Clamp to realistic bounds
+    const lower = baseRate * 0.996;
+    const upper = baseRate * 1.004;
+    if (rate < lower) rate = lower + rng() * volatility;
+    if (rate > upper) rate = upper - rng() * volatility;
+
+    data.push(parseFloat(rate.toFixed(baseRate < 1 ? 6 : 4)));
   }
   return data;
 }
 
-export const exchangeHouses = [
+// Exchange house definitions with per-currency rate generation
+const HOUSE_DEFS = [
   {
     id: 'al-ansari',
     name: 'Al Ansari Exchange',
     shortName: 'Al Ansari',
     logo: '/logos/al-ansari.svg',
     color: '#e63946',
-    currentRate: 22.78,
-    previousRate: 22.72,
-    sparkline: generateSparklineData(30, 22.78, 1),
     url: 'https://www.alansariexchange.com',
-    lastUpdated: '2 min ago',
-    spread: 0.12,
     rating: 4.5,
-    fees: 'Free transfers above AED 1,000'
+    fees: 'Free transfers above AED 1,000',
+    houseIndex: 0,
   },
   {
     id: 'uae-exchange',
@@ -51,14 +117,10 @@ export const exchangeHouses = [
     shortName: 'Unimoni',
     logo: '/logos/uae-exchange.svg',
     color: '#1d3557',
-    currentRate: 22.82,
-    previousRate: 22.79,
-    sparkline: generateSparklineData(30, 22.82, 2),
     url: 'https://www.unimoni.com',
-    lastUpdated: '1 min ago',
-    spread: 0.10,
     rating: 4.6,
-    fees: 'No fees on online transfers'
+    fees: 'No fees on online transfers',
+    houseIndex: 1,
   },
   {
     id: 'al-rostamani',
@@ -66,14 +128,10 @@ export const exchangeHouses = [
     shortName: 'Al Rostamani',
     logo: '/logos/al-rostamani.svg',
     color: '#457b9d',
-    currentRate: 22.70,
-    previousRate: 22.74,
-    sparkline: generateSparklineData(30, 22.70, 3),
     url: 'https://www.alrostamaniexchange.com',
-    lastUpdated: '5 min ago',
-    spread: 0.15,
     rating: 4.3,
-    fees: 'AED 5 per transaction'
+    fees: 'AED 5 per transaction',
+    houseIndex: 2,
   },
   {
     id: 'lulu-exchange',
@@ -81,14 +139,10 @@ export const exchangeHouses = [
     shortName: 'Lulu',
     logo: '/logos/lulu-exchange.svg',
     color: '#2a9d8f',
-    currentRate: 22.75,
-    previousRate: 22.71,
-    sparkline: generateSparklineData(30, 22.75, 4),
     url: 'https://www.luluexchange.com',
-    lastUpdated: '3 min ago',
-    spread: 0.11,
     rating: 4.4,
-    fees: 'Free for loyalty members'
+    fees: 'Free for loyalty members',
+    houseIndex: 3,
   },
   {
     id: 'al-fardan',
@@ -96,14 +150,10 @@ export const exchangeHouses = [
     shortName: 'Al Fardan',
     logo: '/logos/al-fardan.svg',
     color: '#e9c46a',
-    currentRate: 22.68,
-    previousRate: 22.65,
-    sparkline: generateSparklineData(30, 22.68, 5),
     url: 'https://www.alfardanexchange.com',
-    lastUpdated: '4 min ago',
-    spread: 0.14,
     rating: 4.2,
-    fees: 'Premium rates for large amounts'
+    fees: 'Premium rates for large amounts',
+    houseIndex: 4,
   },
   {
     id: 'wall-street',
@@ -111,14 +161,10 @@ export const exchangeHouses = [
     shortName: 'Wall Street',
     logo: '/logos/wall-street.svg',
     color: '#f4a261',
-    currentRate: 22.73,
-    previousRate: 22.76,
-    sparkline: generateSparklineData(30, 22.73, 6),
     url: 'https://www.wallstreetexchange.ae',
-    lastUpdated: '1 min ago',
-    spread: 0.13,
     rating: 4.1,
-    fees: 'AED 3 service charge'
+    fees: 'AED 3 service charge',
+    houseIndex: 5,
   },
   {
     id: 'orient-exchange',
@@ -126,14 +172,10 @@ export const exchangeHouses = [
     shortName: 'Orient',
     logo: '/logos/orient-exchange.svg',
     color: '#264653',
-    currentRate: 22.71,
-    previousRate: 22.69,
-    sparkline: generateSparklineData(30, 22.71, 7),
     url: 'https://www.orientexchange.com',
-    lastUpdated: '6 min ago',
-    spread: 0.16,
     rating: 4.0,
-    fees: 'Free first transfer'
+    fees: 'Free first transfer',
+    houseIndex: 6,
   },
   {
     id: 'city-exchange',
@@ -141,19 +183,68 @@ export const exchangeHouses = [
     shortName: 'City',
     logo: '/logos/city-exchange.svg',
     color: '#e76f51',
-    currentRate: 22.66,
-    previousRate: 22.63,
-    sparkline: generateSparklineData(30, 22.66, 8),
     url: 'https://www.cityexchange.ae',
-    lastUpdated: '8 min ago',
-    spread: 0.18,
     rating: 3.9,
-    fees: 'Varies by amount'
-  }
+    fees: 'Varies by amount',
+    houseIndex: 7,
+  },
 ];
 
-// Sort by best rate (highest INR per AED = best for sender)
-export const sortedByRate = [...exchangeHouses].sort((a, b) => b.currentRate - a.currentRate);
+/**
+ * Build exchange house data for a given currency, with unique rates per house.
+ */
+function buildExchangeHousesForCurrency(currency) {
+  const baseRate = BASE_RATES[currency] || 22.65;
+
+  return HOUSE_DEFS.map((house) => {
+    const spread = HOUSE_SPREADS[house.id] || -0.01;
+    // Per-currency spread variation (mirrors server applySpread logic)
+    let hash = 0;
+    const key = house.id + ':' + currency;
+    for (let i = 0; i < key.length; i++) {
+      hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+    }
+    const currencyOffset = (hash % 2400) / 100000;
+    const adjustedSpread = spread + currencyOffset;
+
+    const rng = seededRandom(
+      (house.houseIndex + 1) * 100 +
+        currency.charCodeAt(0) * 3 +
+        currency.charCodeAt(1) * 7
+    );
+    const microOffset = (rng() - 0.5) * baseRate * 0.001;
+    const decimals = baseRate < 1 ? 6 : 4;
+    const currentRate = parseFloat(
+      (baseRate * (1 + adjustedSpread) + microOffset).toFixed(decimals)
+    );
+
+    // Previous rate differs slightly per house
+    const prevDelta = (rng() - 0.5) * baseRate * 0.002;
+    const previousRate = parseFloat((currentRate + prevDelta).toFixed(decimals));
+
+    return {
+      ...house,
+      currentRate,
+      previousRate,
+      sparkline: generateSparklineData(
+        30,
+        currentRate,
+        house.houseIndex,
+        currency
+      ),
+      lastUpdated: `${Math.floor(rng() * 8) + 1} min ago`,
+      spread: parseFloat(Math.abs(spread * 100).toFixed(2)),
+    };
+  });
+}
+
+// Default export for INR (backward compatibility)
+export const exchangeHouses = buildExchangeHousesForCurrency('INR');
+
+// Sort by best rate (highest = best for sender)
+export const sortedByRate = [...exchangeHouses].sort(
+  (a, b) => b.currentRate - a.currentRate
+);
 export const bestExchangeHouse = sortedByRate[0];
 
 // Historical data for detailed view
@@ -165,13 +256,42 @@ export const historicalRates = exchangeHouses.reduce((acc, house) => {
 // Market summary stats
 export const marketSummary = {
   averageRate: parseFloat(
-    (exchangeHouses.reduce((sum, h) => sum + h.currentRate, 0) / exchangeHouses.length).toFixed(4)
+    (
+      exchangeHouses.reduce((sum, h) => sum + h.currentRate, 0) /
+      exchangeHouses.length
+    ).toFixed(6)
   ),
-  highestRate: Math.max(...exchangeHouses.map(h => h.currentRate)),
-  lowestRate: Math.min(...exchangeHouses.map(h => h.currentRate)),
+  highestRate: Math.max(...exchangeHouses.map((h) => h.currentRate)),
+  lowestRate: Math.min(...exchangeHouses.map((h) => h.currentRate)),
   totalHouses: exchangeHouses.length,
-  lastGlobalUpdate: '1 min ago'
+  lastGlobalUpdate: '1 min ago',
 };
+
+/**
+ * Get exchange house data for any supported currency.
+ * Returns { exchangeHouses, sortedByRate, bestExchangeHouse, marketSummary }
+ */
+export function getExchangeDataForCurrency(currency = 'INR') {
+  const houses = buildExchangeHousesForCurrency(currency);
+  const sorted = [...houses].sort((a, b) => b.currentRate - a.currentRate);
+  const best = sorted[0];
+  const rates = houses.map((h) => h.currentRate);
+
+  return {
+    exchangeHouses: houses,
+    sortedByRate: sorted,
+    bestExchangeHouse: best,
+    marketSummary: {
+      averageRate: parseFloat(
+        (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(4)
+      ),
+      highestRate: Math.max(...rates),
+      lowestRate: Math.min(...rates),
+      totalHouses: rates.length,
+      lastGlobalUpdate: '1 min ago',
+    },
+  };
+}
 
 // Mock chatbot responses
 export const chatbotResponses = {
@@ -206,20 +326,20 @@ The current rate of 22.82 is **above the 30-day average** of 22.71. This is a **
   amount: (amount) => `💰 **Transfer Analysis for AED ${amount.toLocaleString()}**
 
 At the current best rate of **22.82 INR/AED** (Unimoni):
-• You would receive: **₹${(amount * 22.82).toLocaleString(undefined, {maximumFractionDigits: 2})}**
+• You would receive: **₹${(amount * 22.82).toLocaleString(undefined, { maximumFractionDigits: 2 })}**
 
 Comparison across exchange houses:
 | Exchange House | Rate | You Receive |
 |---|---|---|
-| Unimoni | 22.82 | ₹${(amount * 22.82).toLocaleString(undefined, {maximumFractionDigits: 2})} |
-| Al Ansari | 22.78 | ₹${(amount * 22.78).toLocaleString(undefined, {maximumFractionDigits: 2})} |
-| Lulu Exchange | 22.75 | ₹${(amount * 22.75).toLocaleString(undefined, {maximumFractionDigits: 2})} |
+| Unimoni | 22.82 | ₹${(amount * 22.82).toLocaleString(undefined, { maximumFractionDigits: 2 })} |
+| Al Ansari | 22.78 | ₹${(amount * 22.78).toLocaleString(undefined, { maximumFractionDigits: 2 })} |
+| Lulu Exchange | 22.75 | ₹${(amount * 22.75).toLocaleString(undefined, { maximumFractionDigits: 2 })} |
 
 💡 **Savings by choosing the best rate:**
 You save **₹${((22.82 - 22.66) * amount).toFixed(2)}** compared to the lowest rate (City Exchange at 22.66).
 
 📅 **If you wait 1 week** (projected rate: ~22.78):
-You might receive: ~₹${(amount * 22.78).toLocaleString(undefined, {maximumFractionDigits: 2})} — a potential difference of ₹${(amount * 0.04).toFixed(2)}.
+You might receive: ~₹${(amount * 22.78).toLocaleString(undefined, { maximumFractionDigits: 2 })} — a potential difference of ₹${(amount * 0.04).toFixed(2)}.
 
 🎯 **Verdict:** Transfer **now** at Unimoni for the best value.`,
 
@@ -270,5 +390,5 @@ The AED-INR rate has gradually increased from ~20.5 in 2021 to ~22.8 in 2026, re
 • Most likely direction: Slight upward (favorable for AED holders)
 • Confidence: Medium
 
-🎯 **Bottom Line:** Current rates are relatively favorable. If you need to transfer regularly, consider splitting into multiple smaller transfers to average out rate fluctuations.`
+🎯 **Bottom Line:** Current rates are relatively favorable. If you need to transfer regularly, consider splitting into multiple smaller transfers to average out rate fluctuations.`,
 };

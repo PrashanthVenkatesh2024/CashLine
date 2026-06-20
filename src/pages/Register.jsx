@@ -55,7 +55,7 @@ function Register() {
         <div className="login-card">
           <div className="register-logo">
             <div className="login-logo-icon"><svg width="40" height="40" viewBox="0 0 40 40" fill="none"><path d="M20 4L34 12V28L20 36L6 28V12L20 4Z" fill="url(#grad2)" stroke="rgba(255,255,255,0.2)" strokeWidth="1"/><path d="M20 12L28 16.5V25.5L20 30L12 25.5V16.5L20 12Z" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)" strokeWidth="0.5"/><defs><linearGradient id="grad2" x1="6" y1="4" x2="34" y2="36"><stop offset="0%" stopColor="#6366f1"/><stop offset="100%" stopColor="#06b6d4"/></linearGradient></defs></svg></div>
-            <span className="login-logo-text">AEDirect</span>
+            <span className="login-logo-text">CashLine</span>
           </div>
           <div className="login-card-header"><h2>Create your account</h2><p>Start tracking the best exchange rates today</p></div>
           {error && <div className="login-error animate-fade-in"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1C4.15 1 1 4.15 1 8s3.15 7 7 7 7-3.15 7-7S11.85 1 8 1zm0 11a1 1 0 110-2 1 1 0 010 2zm1-3.5a1 1 0 01-2 0V5a1 1 0 012 0v3.5z"/></svg>{error}</div>}

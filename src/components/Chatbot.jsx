@@ -71,11 +71,113 @@ function Chatbot({ currency = 'INR' }) {
   const handleQuickAction = (text) => { setInput(text); setTimeout(() => inputRef.current?.focus(), 100) }
 
   const formatContent = (content) => {
-    let html = content
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/^[•·] (.+)$/gm, '<li>$1</li>')
-      .replace(/\n/g, '<br/>')
-    return html
+    // Split into lines for block-level processing
+    const lines = content.split('\n')
+    const result = []
+    let inTable = false
+    let tableRows = []
+
+    const flushTable = () => {
+      if (tableRows.length === 0) return
+      let html = '<table class="chat-table"><thead><tr>'
+      const headerCells = tableRows[0].split('|').filter(c => c.trim())
+      headerCells.forEach(c => { html += `<th>${formatInline(c.trim())}</th>` })
+      html += '</tr></thead><tbody>'
+      // Skip separator row (row 1 with ---)
+      for (let i = 2; i < tableRows.length; i++) {
+        const cells = tableRows[i].split('|').filter(c => c.trim())
+        html += '<tr>'
+        cells.forEach(c => { html += `<td>${formatInline(c.trim())}</td>` })
+        html += '</tr>'
+      }
+      html += '</tbody></table>'
+      result.push(html)
+      tableRows = []
+      inTable = false
+    }
+
+    for (const line of lines) {
+      const trimmed = line.trim()
+
+      // Table rows (lines containing |)
+      if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+        // Skip separator rows (---|---|---)
+        if (/^\|[\s\-:|]+\|$/.test(trimmed)) {
+          tableRows.push(trimmed)
+          inTable = true
+          continue
+        }
+        tableRows.push(trimmed)
+        inTable = true
+        continue
+      }
+
+      // If we were in a table and hit a non-table line, flush it
+      if (inTable) flushTable()
+
+      // Horizontal rule
+      if (/^-{3,}$/.test(trimmed) || /^\*{3,}$/.test(trimmed)) {
+        result.push('<hr class="chat-hr"/>')
+        continue
+      }
+
+      // Headers
+      if (trimmed.startsWith('### ')) {
+        result.push(`<h4 class="chat-h4">${formatInline(trimmed.slice(4))}</h4>`)
+        continue
+      }
+      if (trimmed.startsWith('## ')) {
+        result.push(`<h3 class="chat-h3">${formatInline(trimmed.slice(3))}</h3>`)
+        continue
+      }
+      if (trimmed.startsWith('# ')) {
+        result.push(`<h3 class="chat-h3">${formatInline(trimmed.slice(2))}</h3>`)
+        continue
+      }
+
+      // Numbered list
+      if (/^\d+\.\s/.test(trimmed)) {
+        result.push(`<div class="chat-list-item"><span class="chat-list-num">${trimmed.match(/^\d+/)[0]}.</span> ${formatInline(trimmed.replace(/^\d+\.\s/, ''))}</div>`)
+        continue
+      }
+
+      // Bullet points
+      if (/^[-•·*]\s/.test(trimmed)) {
+        result.push(`<li>${formatInline(trimmed.replace(/^[-•·*]\s/, ''))}</li>`)
+        continue
+      }
+
+      // Empty line
+      if (trimmed === '') {
+        result.push('<br/>')
+        continue
+      }
+
+      // Regular paragraph
+      result.push(`<span>${formatInline(trimmed)}</span><br/>`)
+    }
+
+    // Flush any remaining table
+    if (inTable) flushTable()
+
+    return result.join('')
+  }
+
+  // Inline formatting helper
+  const formatInline = (text) => {
+    let result = text
+    // Code spans first (protect from other formatting)
+    result = result.replace(/`([^`]+)`/g, '<code class="chat-code">$1</code>')
+    // Bold: **text** or __text__ (greedy across the line)
+    result = result.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    result = result.replace(/__(.+?)__/g, '<strong>$1</strong>')
+    // Italic: *text* or _text_ (but not inside words for _)
+    result = result.replace(/(?<!\w)\*([^*]+?)\*(?!\w)/g, '<em>$1</em>')
+    result = result.replace(/(?<!\w)_([^_]+?)_(?!\w)/g, '<em>$1</em>')
+    // Clean up any remaining stray ** or * that weren't matched
+    result = result.replace(/\*\*/g, '')
+    result = result.replace(/(?<!\w)\*(?!\w)/g, '')
+    return result
   }
 
   const suggestions = [
