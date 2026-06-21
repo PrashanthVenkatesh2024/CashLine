@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import './TransferLater.css'
 
-const API_BASE = 'http://localhost:3001'
+const API_BASE = ''
 
 const CURRENCY_MAP = {
   INR: { symbol: '₹', flag: '🇮🇳', country: 'India' },

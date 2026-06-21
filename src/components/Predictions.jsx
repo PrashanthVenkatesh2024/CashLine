@@ -15,7 +15,7 @@ import './Predictions.css'
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, Tooltip, Legend)
 
 const REFRESH_INTERVAL = 12000 // 12 seconds
-const API_BASE = 'http://localhost:3001'
+const API_BASE = ''
 
 const CURRENCY_SYMBOLS = {
   INR: '₹', PKR: '₨', PHP: '₱', BDT: '৳', LKR: 'Rs',
